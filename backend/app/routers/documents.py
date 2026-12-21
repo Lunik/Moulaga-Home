@@ -134,16 +134,10 @@ async def _visible_resource_ids(
                 select(PaySlip.id).where(PaySlip.profile_id == profile_id)
             )
         ),
-        # A received rent is only a document resource once a receipt is attached:
-        # monthly receipts are optional and must not flood the missing list.
         "rental_payment": set(
             await session.scalars(
                 select(RentalPayment.id)
                 .join(RentalLease, RentalLease.id == RentalPayment.lease_id)
-                .join(
-                    RentalPaymentAttachment,
-                    RentalPaymentAttachment.payment_id == RentalPayment.id,
-                )
                 .where(RentalLease.asset_id.in_(asset_ids))
             )
         ),
@@ -427,16 +421,17 @@ async def document_center(
 
     payment_rows = (
         await session.execute(
-            select(RentalPaymentAttachment, RentalPayment, RentalLease, RealEstateAsset)
-            .join(RentalPayment, RentalPayment.id == RentalPaymentAttachment.payment_id)
+            select(RentalPayment, RentalLease, RealEstateAsset)
             .join(RentalLease, RentalLease.id == RentalPayment.lease_id)
             .join(RealEstateAsset, RealEstateAsset.id == RentalLease.asset_id)
+            .order_by(RentalPayment.period.desc(), RentalPayment.id.desc())
         )
     ).all()
-    listed_payments: set[int] = set()
-    for attachment, payment, lease, asset in payment_rows:
-        if payment.id not in visible_ids["rental_payment"]:
+    payment_by_id = {row[0].id: row for row in payment_rows}
+    for attachment in (await session.scalars(select(RentalPaymentAttachment))).all():
+        if attachment.payment_id not in visible_ids["rental_payment"]:
             continue
+        payment, lease, asset = payment_by_id[attachment.payment_id]
         covered_keys.add(("rental_payment", payment.id))
         documents.append(
             DocumentRead(
@@ -457,19 +452,22 @@ async def document_center(
                 ),
             )
         )
-        if payment.id not in listed_payments:
-            listed_payments.add(payment.id)
-            resources.append(
-                DocumentResourceRead(
-                    kind="rental_payment",
-                    resource_id=payment.id,
-                    account_id=None,
-                    label=f"Loyer {payment.period}",
-                    context=f"{asset.name} · {lease.tenant_name}",
-                    reference=payment.period,
-                    can_upload=True,
-                )
+    for payment, lease, asset in payment_rows:
+        if payment.id not in visible_ids["rental_payment"]:
+            continue
+        if payment.document_ignored:
+            ignored_keys.add(("rental_payment", payment.id))
+        resources.append(
+            DocumentResourceRead(
+                kind="rental_payment",
+                resource_id=payment.id,
+                account_id=None,
+                label=f"Loyer {payment.period}",
+                context=f"{asset.name} · {lease.tenant_name}",
+                reference=payment.period,
+                can_upload=True,
             )
+        )
 
     statement_rows = (
         await session.execute(

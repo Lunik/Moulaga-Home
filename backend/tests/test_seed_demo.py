@@ -807,8 +807,8 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         assert rental_documents["rental_payment"]["original_name"] == "quittance-loyer-demo.txt"
         assert client.get(rental_documents["rental_statement"]["download_url"]).status_code == 200
         rental_kinds = {item["kind"]: item for item in documents["kinds"]}
-        # Receipts are optional: only rents with a receipt are tracked, so none is missing.
-        assert rental_kinds["rental_payment"]["missing_resources"] == 0
+        # Every received rent expects a receipt; only one demo receipt is attached.
+        assert rental_kinds["rental_payment"]["missing_resources"] == 32
         assert rental_kinds["rental_payment"]["covered_resources"] == 1
         assert rental_kinds["rental_statement"]["missing_resources"] == 6
         assert rental_kinds["rental_expense"]["missing_resources"] == 1

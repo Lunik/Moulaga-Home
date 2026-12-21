@@ -783,6 +783,7 @@ class RentalPayment(Base):
     amount_received: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
     received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     lease: Mapped[RentalLease] = relationship(back_populates="payments")

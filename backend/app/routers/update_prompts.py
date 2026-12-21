@@ -635,10 +635,10 @@ async def _append_document_prompts(
         if resource.kind == "payslip" and resource.reference != previous_period:
             continue
         if (
-            resource.kind in {"rental_statement", "rental_expense"}
+            resource.kind in {"rental_payment", "rental_statement", "rental_expense"}
             and (resource.reference or "") < recent_rental_cutoff
         ):
-            # Only recent statements and invoices deserve a reminder.
+            # Only recent receipts, statements and invoices deserve a reminder.
             continue
         context = resource.context
         if resource.reference:

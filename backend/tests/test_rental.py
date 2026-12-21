@@ -377,10 +377,10 @@ def test_rental_documents_appear_in_document_center(client):
         f"/api/rental/leases/{lease['id']}/payments",
         json={"period": "2026-01", "amount_received": "400.00"},
     ).json()
-    client.put(
+    unreceipted = client.put(
         f"/api/rental/leases/{lease['id']}/payments",
         json={"period": "2026-02", "amount_received": "400.00"},
-    )
+    ).json()
     client.post(
         f"/api/rental/payments/{paid['id']}/attachments",
         files={"file": ("quittance.pdf", b"quittance", "application/pdf")},
@@ -415,15 +415,20 @@ def test_rental_documents_appear_in_document_center(client):
         for item in center["resources_without_documents"]
         if item["kind"].startswith("rental_")
     }
-    # The unreceipted February rent is not reported; the bare statement is.
-    assert missing == {("rental_statement", statement["id"])}
+    # The unreceipted February rent and the bare statement are both missing.
+    assert missing == {
+        ("rental_payment", unreceipted["id"]),
+        ("rental_statement", statement["id"]),
+    }
 
-    ignored = client.post(
-        f"/api/documents/resources/rental_statement/{statement['id']}/ignored"
-    )
-    assert ignored.status_code == 204
+    for kind, resource_id in missing:
+        ignored = client.post(f"/api/documents/resources/{kind}/{resource_id}/ignored")
+        assert ignored.status_code == 204
     center = client.get("/api/documents").json()
     assert all(
         not item["kind"].startswith("rental_") for item in center["resources_without_documents"]
     )
-    assert [item["kind"] for item in center["ignored_resources"]] == ["rental_statement"]
+    assert {item["kind"] for item in center["ignored_resources"]} == {
+        "rental_payment",
+        "rental_statement",
+    }

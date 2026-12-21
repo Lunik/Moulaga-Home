@@ -74,8 +74,9 @@ Le dashboard doit montrer :
   registre d'operations. Les charges du bien sont trimestrielles par defaut ; un decompte saisi
   remplace le montant configure de sa periode dans le revenu net.
 - Les pieces jointes locatives sont portees par les loyers encaisses, les decomptes de charges et
-  les frais exceptionnels, jamais par le bail. Dans Documents, un loyer n'est une ressource
-  qu'une fois sa quittance jointe ; decomptes et frais sans piece sont signales a completer.
+  les frais exceptionnels, jamais par le bail. Dans Documents, chaque loyer encaisse attend
+  sa quittance : loyers, decomptes et frais sans piece sont signales a completer et ignorables ;
+  seuls ceux des 3 derniers mois declenchent un rappel.
 
 L'evolution multi-utilisateur, ses trois natures de propriete et ses invariants de partage sont
 decrits dans `MULTI_USER.md`.
