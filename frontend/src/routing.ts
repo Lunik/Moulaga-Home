@@ -21,7 +21,7 @@ export type Route =
   | { name: 'wealth'; tab: WealthTab; holdingsTab?: HoldingsTab; focusId?: number }
   | { name: 'documents'; tab: DocumentsTab }
   | { name: 'work'; tab: WorkTab; focusId?: number }
-  | { name: 'rental'; tab: RentalTab }
+  | { name: 'rental'; tab: RentalTab; assetId?: number }
   | { name: 'family' }
   | { name: 'settings' }
 
@@ -88,7 +88,7 @@ export function routeHash(route: Route): string {
     case 'work':
       return `#/work/${route.tab}${route.focusId ? `/${route.focusId}` : ''}`
     case 'rental':
-      return `#/rental/${route.tab}`
+      return `#/rental/${route.tab}${route.assetId ? `/${route.assetId}` : ''}`
   }
 }
 
@@ -132,7 +132,9 @@ function parseHash(hash: string): Route {
   }
   if (parts[0] === 'rental') {
     const tab = parts[1] as RentalTab
-    return { name: 'rental', tab: rentalTabs.has(tab) ? tab : 'overview' }
+    if (!rentalTabs.has(tab)) return { name: 'rental', tab: 'overview' }
+    const assetId = positiveInteger(parts[2])
+    return assetId ? { name: 'rental', tab, assetId } : { name: 'rental', tab }
   }
   if (parts[0] === 'family') return { name: 'family' }
   if (parts[0] === 'settings') return { name: 'settings' }

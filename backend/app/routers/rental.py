@@ -1119,6 +1119,7 @@ def _percent(numerator: Decimal, denominator: Decimal) -> Decimal | None:
 @router.get("/summary", response_model=RentalSummary)
 async def get_summary(
     year: int | None = Query(default=None, ge=1900, le=2200),
+    asset_id: int | None = None,
     profile: HouseholdMember = Depends(require_active_profile),
     session: AsyncSession = Depends(get_session),
 ) -> RentalSummary:
@@ -1129,6 +1130,10 @@ async def get_summary(
     elapsed_end = min(year_end, today)
 
     visible = await _visible_asset_ids(session, profile.id)
+    if asset_id is not None:
+        # Totals, months and yields then describe this property alone.
+        await _require_asset(session, asset_id, profile.id)
+        visible = {asset_id}
     assets = (
         await session.scalars(
             select(RealEstateAsset)

@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from 'react'
+import { FormEvent, Fragment, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Bar,
@@ -99,22 +99,19 @@ type RecurringChoice = { seriesId: number | null; accountId: number | null }
 
 export function RentalView({
   tab,
+  assetId,
   navigate,
   profileId,
 }: {
   tab: RentalTab
+  assetId?: number
   navigate: (route: Route) => void
   profileId: number
 }) {
   const queryClient = useQueryClient()
   const currentYear = new Date().getFullYear()
   const [year, setYear] = useState(currentYear)
-  const [assetFilter, setAssetFilter] = useState('all')
 
-  const summary = useQuery({
-    queryKey: ['rental', 'summary', profileId, year],
-    queryFn: () => apiGet<RentalSummary>(`/rental/summary?year=${year}`),
-  })
   const leases = useQuery({
     queryKey: ['rental', 'leases', profileId],
     queryFn: () => apiGet<RentalLease[]>('/rental/leases'),
@@ -143,8 +140,7 @@ export function RentalView({
     queryKey: ['rental', 'accounts', profileId],
     queryFn: () => apiGet<Account[]>('/accounts'),
   })
-  const firstError = [
-    summary.error,
+  const loadError = [
     leases.error,
     charges.error,
     statements.error,
@@ -161,7 +157,21 @@ export function RentalView({
       (asset) => RENTAL_PROPERTY_TYPES.has(asset.property_type) || usedIds.has(asset.id),
     )
   }, [assets.data, leases.data, charges.data])
-  const matchesAsset = (assetId: number) => assetFilter === 'all' || Number(assetFilter) === assetId
+  // One property alone is always selected; with several, the URL picks one or "all".
+  const selectedAssetId = rentalAssets.some((asset) => asset.id === assetId)
+    ? assetId
+    : rentalAssets.length === 1
+      ? rentalAssets[0].id
+      : undefined
+  const groupByAsset = selectedAssetId === undefined && rentalAssets.length > 1
+  const matchesAsset = (id: number) => selectedAssetId === undefined || selectedAssetId === id
+  const summary = useQuery({
+    queryKey: ['rental', 'summary', profileId, year, selectedAssetId ?? 'all'],
+    queryFn: () => apiGet<RentalSummary>(
+      `/rental/summary?year=${year}${selectedAssetId ? `&asset_id=${selectedAssetId}` : ''}`,
+    ),
+    enabled: assets.isSuccess && leases.isSuccess && charges.isSuccess,
+  })
   const seriesById = useMemo(
     () => new Map((recurringSeries.data ?? []).map((series) => [series.id, series])),
     [recurringSeries.data],
@@ -197,14 +207,35 @@ export function RentalView({
     onSuccess: refresh,
   })
 
+  const firstError = loadError ?? summary.error
   const hasProperties = rentalAssets.length > 0
-  const visibleLeases = (leases.data ?? []).filter((lease) => matchesAsset(lease.asset_id))
-  const visibleCharges = (charges.data ?? []).filter((charge) => matchesAsset(charge.asset_id))
-  const visibleStatements = (statements.data ?? []).filter((statement) => matchesAsset(statement.asset_id))
-  const visibleExpenses = (expenses.data ?? []).filter((expense) => matchesAsset(expense.asset_id))
-  const missingStatements = visibleCharges.flatMap((charge) =>
-    charge.missing_statement_periods.map((period) => ({ charge, period })),
-  )
+  const assetOrder = new Map(rentalAssets.map((asset, index) => [asset.id, index]))
+  const byAsset = <T extends { asset_id: number }>(items: T[]): T[] =>
+    groupByAsset
+      ? [...items].sort((left, right) => (assetOrder.get(left.asset_id) ?? 0) - (assetOrder.get(right.asset_id) ?? 0))
+      : items
+  const assetHeading = <T extends { asset_id: number }>(items: T[], index: number) =>
+    groupByAsset && (index === 0 || items[index - 1].asset_id !== items[index].asset_id) ? (
+      <h3 className="rental-asset-heading" key={`heading-${items[index].asset_id}-${index}`}>
+        <Icon name="home" /> {assetNames.get(items[index].asset_id)}
+      </h3>
+    ) : null
+  const visibleLeases = byAsset((leases.data ?? []).filter((lease) => matchesAsset(lease.asset_id)))
+  const visibleCharges = byAsset((charges.data ?? []).filter((charge) => matchesAsset(charge.asset_id)))
+  const visibleExpenses = byAsset((expenses.data ?? []).filter((expense) => matchesAsset(expense.asset_id)))
+  const statementItems = byAsset([
+    ...visibleCharges.flatMap((charge) =>
+      charge.missing_statement_periods.map((period) => ({
+        kind: 'missing' as const,
+        asset_id: charge.asset_id,
+        charge,
+        period,
+      })),
+    ),
+    ...(statements.data ?? [])
+      .filter((statement) => matchesAsset(statement.asset_id))
+      .map((statement) => ({ kind: 'statement' as const, asset_id: statement.asset_id, statement })),
+  ])
   const chartData = (summary.data?.months ?? []).map((point) => ({
     mois: shortMonth(point.period),
     loyers: Number(point.rent_received),
@@ -213,35 +244,43 @@ export function RentalView({
   }))
   const yearOptions = Array.from({ length: 6 }, (_, index) => currentYear + 1 - index)
 
-  const filters = (
+  const switchAsset = (id?: number) => navigate({ name: 'rental', tab, ...(id ? { assetId: id } : {}) })
+  const propertyTabs = rentalAssets.length > 1 && (
+    <nav className="rental-property-tabs" aria-label="Biens loués">
+      <button
+        className={selectedAssetId === undefined ? 'active' : ''}
+        type="button"
+        onClick={() => switchAsset()}
+      >
+        Tous les biens
+      </button>
+      {rentalAssets.map((asset) => (
+        <button
+          key={asset.id}
+          className={selectedAssetId === asset.id ? 'active' : ''}
+          type="button"
+          onClick={() => switchAsset(asset.id)}
+        >
+          <Icon name="home" /> {asset.name}
+        </button>
+      ))}
+    </nav>
+  )
+  const filters = tab !== 'charges' && (
     <div className="header-actions rental-filters">
-      {rentalAssets.length > 1 && (
-        <FormSelect
-          className="work-payslip-filter"
-          aria-label="Filtrer par bien"
-          value={assetFilter}
-          onChange={(event) => setAssetFilter(event.target.value)}
-        >
-          <option value="all">Tous les biens</option>
-          {rentalAssets.map((asset) => (
-            <option key={asset.id} value={asset.id}>{asset.name}</option>
-          ))}
-        </FormSelect>
-      )}
-      {tab !== 'charges' && (
-        <FormSelect
-          className="work-payslip-filter"
-          aria-label="Année"
-          value={year}
-          onChange={(event) => setYear(Number(event.target.value))}
-        >
-          {yearOptions.map((option) => (
-            <option key={option} value={option}>{option}</option>
-          ))}
-        </FormSelect>
-      )}
+      <FormSelect
+        className="work-payslip-filter"
+        aria-label="Année"
+        value={year}
+        onChange={(event) => setYear(Number(event.target.value))}
+      >
+        {yearOptions.map((option) => (
+          <option key={option} value={option}>{option}</option>
+        ))}
+      </FormSelect>
     </div>
   )
+
 
   return (
     <div className="view-stack">
@@ -256,12 +295,14 @@ export function RentalView({
             key={id}
             className={tab === id ? 'active' : ''}
             type="button"
-            onClick={() => navigate({ name: 'rental', tab: id })}
+            onClick={() => navigate({ name: 'rental', tab: id, ...(selectedAssetId && rentalAssets.length > 1 ? { assetId: selectedAssetId } : {}) })}
           >
             <Icon name={icon} /> {label}
           </button>
         ))}
       </nav>
+
+      {propertyTabs}
 
       {firstError && (
         <div className="error-banner" role="alert">
@@ -398,10 +439,11 @@ export function RentalView({
           >
             {visibleLeases.length > 0 ? (
               <div className="work-contract-list">
-                {visibleLeases.map((lease) => {
+                {visibleLeases.map((lease, index) => {
                   const series = lease.recurring_series_id ? seriesById.get(lease.recurring_series_id) : undefined
                   return (
                     <div key={lease.id}>
+                      {assetHeading(visibleLeases, index)}
                       <article className="work-contract-card">
                         <span className="work-list-icon"><Icon name="family" /></span>
                         <span className="work-list-copy">
@@ -499,10 +541,12 @@ export function RentalView({
           >
             {visibleCharges.length > 0 ? (
               <div className="work-contract-list">
-                {visibleCharges.map((charge) => {
+                {visibleCharges.map((charge, index) => {
                   const series = charge.recurring_series_id ? seriesById.get(charge.recurring_series_id) : undefined
                   return (
-                    <article className="work-contract-card" key={charge.id}>
+                    <Fragment key={charge.id}>
+                    {assetHeading(visibleCharges, index)}
+                    <article className="work-contract-card">
                       <span className="work-list-icon">
                         <Icon name={charge.kind === 'insurance' ? 'lock' : 'recurring'} />
                       </span>
@@ -560,6 +604,7 @@ export function RentalView({
                         </button>
                       </span>
                     </article>
+                    </Fragment>
                   )
                 })}
               </div>
@@ -581,9 +626,15 @@ export function RentalView({
               </button>
             )}
           >
-            {missingStatements.length > 0 || visibleStatements.length > 0 ? (
+            {statementItems.length > 0 ? (
               <div className="work-payslip-list">
-                {missingStatements.map(({ charge, period }) => (
+                {statementItems.map((item, index) => {
+                  const heading = assetHeading(statementItems, index)
+                  if (item.kind === 'missing') {
+                    const { charge, period } = item
+                    return (
+                    <Fragment key={`missing-${charge.id}-${period}`}>
+                    {heading}
                   <article className="work-payslip-card missing-payslip-card" key={`missing-${charge.id}-${period}`}>
                     <span className="work-list-icon"><Icon name="alert" /></span>
                     <span className="work-list-copy">
@@ -601,12 +652,16 @@ export function RentalView({
                       </button>
                     </span>
                   </article>
-                ))}
-                {visibleStatements.map((statement) => {
+                    </Fragment>
+                    )
+                  }
+                  const statement = item.statement
                   const charge = charges.data?.find((item) => item.id === statement.charge_id)
                   const key = `statement-${statement.id}`
                   return (
-                    <article className="work-payslip-card" key={statement.id}>
+                    <Fragment key={statement.id}>
+                    {heading}
+                    <article className="work-payslip-card">
                       <span className="work-list-icon"><Icon name="receipt" /></span>
                       <span className="work-list-copy">
                         <span className="work-list-heading">
@@ -658,6 +713,7 @@ export function RentalView({
                         </div>
                       )}
                     </article>
+                    </Fragment>
                   )
                 })}
               </div>
@@ -686,10 +742,12 @@ export function RentalView({
           >
             {visibleExpenses.length > 0 ? (
               <div className="work-payslip-list">
-                {visibleExpenses.map((expense) => {
+                {visibleExpenses.map((expense, index) => {
                   const key = `expense-${expense.id}`
                   return (
-                    <article className="work-payslip-card" key={expense.id}>
+                    <Fragment key={expense.id}>
+                    {assetHeading(visibleExpenses, index)}
+                    <article className="work-payslip-card">
                       <span className="work-list-icon"><Icon name="edit" /></span>
                       <span className="work-list-copy">
                         <span className="work-list-heading">
@@ -735,6 +793,7 @@ export function RentalView({
                         </div>
                       )}
                     </article>
+                    </Fragment>
                   )
                 })}
               </div>
@@ -749,6 +808,7 @@ export function RentalView({
         <LeaseFormModal
           lease={leaseModal.lease}
           assets={rentalAssets}
+          defaultAssetId={selectedAssetId}
           recurringSeries={recurringSeries.data ?? []}
           accounts={accounts.data ?? []}
           onClose={() => setLeaseModal({ open: false })}
@@ -762,6 +822,7 @@ export function RentalView({
         <ChargeFormModal
           charge={chargeModal.charge}
           assets={rentalAssets}
+          defaultAssetId={selectedAssetId}
           recurringSeries={recurringSeries.data ?? []}
           accounts={accounts.data ?? []}
           onClose={() => setChargeModal({ open: false })}
@@ -777,6 +838,7 @@ export function RentalView({
           presetCharge={statementModal.charge}
           presetPeriod={statementModal.period}
           assets={rentalAssets}
+          defaultAssetId={selectedAssetId}
           charges={charges.data ?? []}
           onClose={() => setStatementModal({ open: false })}
           onSuccess={async () => {
@@ -789,6 +851,7 @@ export function RentalView({
         <ExpenseFormModal
           expense={expenseModal.expense}
           assets={rentalAssets}
+          defaultAssetId={selectedAssetId}
           onClose={() => setExpenseModal({ open: false })}
           onSuccess={async () => {
             setExpenseModal({ open: false })
@@ -998,6 +1061,7 @@ function seriesOfTypes(series: RecurringSeries[], types: RecurringType[], curren
 function LeaseFormModal({
   lease,
   assets,
+  defaultAssetId,
   recurringSeries,
   accounts,
   onClose,
@@ -1005,6 +1069,7 @@ function LeaseFormModal({
 }: {
   lease?: RentalLease
   assets: RealEstateAsset[]
+  defaultAssetId?: number
   recurringSeries: RecurringSeries[]
   accounts: Account[]
   onClose: () => void
@@ -1057,7 +1122,7 @@ function LeaseFormModal({
         {error && <p className="form-error work-modal-wide">{error}</p>}
         <div className="work-form-grid">
           <Field label="Bien">
-            <FormSelect name="asset_id" defaultValue={lease?.asset_id ?? assets[0]?.id} disabled={Boolean(lease)} required>
+            <FormSelect name="asset_id" defaultValue={lease?.asset_id ?? defaultAssetId ?? assets[0]?.id} disabled={Boolean(lease)} required>
               {assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>{asset.name}</option>
               ))}
@@ -1196,6 +1261,7 @@ function PaymentFormModal({
 function ChargeFormModal({
   charge,
   assets,
+  defaultAssetId,
   recurringSeries,
   accounts,
   onClose,
@@ -1203,6 +1269,7 @@ function ChargeFormModal({
 }: {
   charge?: RentalCharge
   assets: RealEstateAsset[]
+  defaultAssetId?: number
   recurringSeries: RecurringSeries[]
   accounts: Account[]
   onClose: () => void
@@ -1257,7 +1324,7 @@ function ChargeFormModal({
         {error && <p className="form-error work-modal-wide">{error}</p>}
         <div className="work-form-grid">
           <Field label="Bien">
-            <FormSelect name="asset_id" defaultValue={charge?.asset_id ?? assets[0]?.id} disabled={Boolean(charge)} required>
+            <FormSelect name="asset_id" defaultValue={charge?.asset_id ?? defaultAssetId ?? assets[0]?.id} disabled={Boolean(charge)} required>
               {assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>{asset.name}</option>
               ))}
@@ -1336,6 +1403,7 @@ function StatementFormModal({
   presetCharge,
   presetPeriod,
   assets,
+  defaultAssetId,
   charges,
   onClose,
   onSuccess,
@@ -1344,6 +1412,7 @@ function StatementFormModal({
   presetCharge?: RentalCharge
   presetPeriod?: string
   assets: RealEstateAsset[]
+  defaultAssetId?: number
   charges: RentalCharge[]
   onClose: () => void
   onSuccess: () => void
@@ -1353,7 +1422,7 @@ function StatementFormModal({
   const initialCharge = statement
     ? charges.find((charge) => charge.id === statement.charge_id)
     : presetCharge
-  const [assetId, setAssetId] = useState(statement?.asset_id ?? initialCharge?.asset_id ?? assets[0]?.id)
+  const [assetId, setAssetId] = useState(statement?.asset_id ?? initialCharge?.asset_id ?? defaultAssetId ?? assets[0]?.id)
   const formId = statement ? `rental-statement-${statement.id}` : 'rental-statement-create'
   const mutation = useMutation({
     mutationFn: async (data: Record<string, unknown>) => {
@@ -1449,11 +1518,13 @@ function StatementFormModal({
 function ExpenseFormModal({
   expense,
   assets,
+  defaultAssetId,
   onClose,
   onSuccess,
 }: {
   expense?: RentalExpense
   assets: RealEstateAsset[]
+  defaultAssetId?: number
   onClose: () => void
   onSuccess: () => void
 }) {
@@ -1504,7 +1575,7 @@ function ExpenseFormModal({
         {error && <p className="form-error work-modal-wide">{error}</p>}
         <div className="work-form-grid">
           <Field label="Bien">
-            <FormSelect name="asset_id" defaultValue={expense?.asset_id ?? assets[0]?.id} disabled={Boolean(expense)} required>
+            <FormSelect name="asset_id" defaultValue={expense?.asset_id ?? defaultAssetId ?? assets[0]?.id} disabled={Boolean(expense)} required>
               {assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>{asset.name}</option>
               ))}

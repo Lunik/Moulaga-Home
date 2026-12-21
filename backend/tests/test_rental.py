@@ -324,3 +324,39 @@ def test_deleting_asset_removes_rental_rows_and_files(client, tmp_path):
     assert client.delete(f"/api/real-estate/{asset_id}").status_code == 204
     assert client.get("/api/rental/leases").json() == []
     assert not stored[0].exists()
+
+
+def test_summary_and_lists_are_separated_per_property(client):
+    first = _asset(client, "Appartement A")
+    second = _asset(client, "Appartement B")
+    for asset_id, rent in ((first, "500.00"), (second, "800.00")):
+        lease = client.post(
+            "/api/rental/leases",
+            json={
+                "asset_id": asset_id,
+                "tenant_name": f"Locataire {asset_id}",
+                "start_date": "2026-01-01",
+                "rent_amount": rent,
+            },
+        ).json()
+        client.put(
+            f"/api/rental/leases/{lease['id']}/payments",
+            json={"period": "2026-01", "amount_received": rent},
+        )
+
+    combined = client.get("/api/rental/summary?year=2026").json()
+    assert [item["asset_name"] for item in combined["properties"]] == [
+        "Appartement A",
+        "Appartement B",
+    ]
+    assert combined["rent_received"] == "1300.00"
+
+    only_second = client.get(f"/api/rental/summary?year=2026&asset_id={second}").json()
+    assert [item["asset_id"] for item in only_second["properties"]] == [second]
+    assert only_second["rent_received"] == "800.00"
+    january = next(point for point in only_second["months"] if point["period"] == "2026-01")
+    assert january["rent_received"] == "800.00"
+
+    leases = client.get(f"/api/rental/leases?asset_id={first}").json()
+    assert [lease["asset_id"] for lease in leases] == [first]
+    assert client.get("/api/rental/summary?asset_id=999").status_code == 404

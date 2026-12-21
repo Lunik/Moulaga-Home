@@ -7437,3 +7437,53 @@ html[data-theme="light"] .document-file-icon {
     text-align: left;
   }
 }
+
+.rental-property-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+
+.rental-property-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.3rem;
+  padding: 0.4rem 0.85rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.rental-property-tabs button.active {
+  border-color: var(--primary, #4f46e5);
+  background: var(--primary, #4f46e5);
+  color: #fff;
+}
+
+.rental-property-tabs .app-icon {
+  width: 0.95rem;
+}
+
+.rental-asset-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 1.1rem 0 0.2rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rental-asset-heading:first-child {
+  margin-top: 0.2rem;
+}
+
+.rental-asset-heading .app-icon {
+  width: 0.95rem;
+}

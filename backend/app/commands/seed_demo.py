@@ -1532,7 +1532,7 @@ async def _seed(
         categories=int(total_categories or 0),
         recurring=int(total_recurring or 0),
         debts=4,
-        real_estate_assets=3,
+        real_estate_assets=4,
         holdings=7,
         holding_operations=12,
         contributions=contribution_count,
@@ -1783,10 +1783,62 @@ async def _seed_rental(
             )
         )
     await session.flush()
+
+    # A second rented property shows how every rental view is split per property.
+    parking = RealEstateAsset(
+        name="Parking locatif demo",
+        property_type="rental",
+        address="Adresse entièrement fictive, 69000 Lyon",
+        acquired_on=add_month(anchor, -10),
+        purchase_price=money("18000.00"),
+        current_value=money("19000.00"),
+        ownership_share=Decimal("100.00"),
+    )
+    session.add(parking)
+    await session.flush()
+    await _link_resource_owners(
+        session,
+        parking,
+        (owner,),
+        ("RealEstateAssetOwner", "RealEstateOwner", "RealEstateProfile"),
+    )
+    parking_lease = RentalLease(
+        asset_id=parking.id,
+        tenant_name="Locataire parking demo",
+        start_date=add_month(anchor, -6),
+        rent_amount=money("85.00"),
+        charges_amount=money("0.00"),
+        deposit_amount=money("85.00"),
+        payment_day=1,
+    )
+    session.add(parking_lease)
+    await session.flush()
+    parking_payments = [
+        RentalPayment(
+            lease_id=parking_lease.id,
+            period=f"{month.year:04d}-{month.month:02d}",
+            amount_received=money("85.00"),
+            received_on=month,
+        )
+        for month in (add_month(anchor, -offset) for offset in range(6, 0, -1))
+    ]
+    session.add_all(parking_payments)
+    session.add(
+        RentalCharge(
+            asset_id=parking.id,
+            kind="property_tax",
+            label="Taxe foncière",
+            amount=money("95.00"),
+            frequency="yearly",
+            start_date=add_month(anchor, -2).replace(day=15),
+            statement_expected=False,
+        )
+    )
+    await session.flush()
     return {
-        "rental_leases": 2,
-        "rental_payments": len(payments),
-        "rental_charges": 3,
+        "rental_leases": 3,
+        "rental_payments": len(payments) + len(parking_payments),
+        "rental_charges": 4,
         "rental_statements": len(statements),
         "rental_expenses": len(expenses),
         "rental_attachments": len(attachments),

@@ -65,7 +65,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.categories == 12
     assert result.recurring == 22
     assert result.debts == 4
-    assert result.real_estate_assets == 3
+    assert result.real_estate_assets == 4
     assert result.holdings == 7
     assert result.holding_operations == 12
     assert result.households == 1
@@ -78,9 +78,9 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.contract_attachments == 1
     assert result.payslips == 10
     assert result.payslip_attachments == 1
-    assert result.rental_leases == 2
-    assert result.rental_payments == 27
-    assert result.rental_charges == 3
+    assert result.rental_leases == 3
+    assert result.rental_payments == 33
+    assert result.rental_charges == 4
     assert result.rental_statements == 7
     assert result.rental_expenses == 2
     assert result.rental_attachments == 3
@@ -549,7 +549,7 @@ def test_seed_demo_scopes_multi_user_resources_through_routes(tmp_path, monkeypa
         alice_ownership = client.get(f"/api/profiles/{alice['id']}/ownership").json()
         assert len(alice_ownership["work_contract_ids"]) == 4
         assert len(alice_ownership["pension_profile_ids"]) == 1
-        assert len(alice_ownership["real_estate_asset_ids"]) == 3
+        assert len(alice_ownership["real_estate_asset_ids"]) == 4
         assert len(alice_ownership["debt_ids"]) == 3
 
         assert client.post(f"/api/profiles/{bob['id']}/select", json={}).status_code == 200
@@ -718,8 +718,9 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         assert {lease["tenant_name"]: lease["active"] for lease in leases} == {
             "Locataire actuel demo": True,
             "Ancien locataire demo": False,
+            "Locataire parking demo": True,
         }
-        current = next(lease for lease in leases if lease["active"])
+        current = next(lease for lease in leases if lease["tenant_name"] == "Locataire actuel demo")
         assert current["monthly_total"] == "650.00"
         recurring = {item["id"]: item for item in client.get("/api/recurring").json()}
         assert recurring[current["recurring_series_id"]]["recurring_type"] == "rental_income"
@@ -777,6 +778,26 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         assert studio["gross_yield"] == "4.80"
         assert studio["missing_statement_count"] == 1
         assert len(summary["months"]) == 12
+        assert {item["asset_name"] for item in summary["properties"]} == {
+            "Studio locatif demo",
+            "Parking locatif demo",
+        }
+        parking = next(
+            item for item in summary["properties"] if item["asset_name"] == "Parking locatif demo"
+        )
+        parking_only = client.get(
+            f"/api/rental/summary?asset_id={parking['asset_id']}"
+        ).json()
+        assert [item["asset_name"] for item in parking_only["properties"]] == [
+            "Parking locatif demo"
+        ]
+        assert parking_only["rent_received"] == parking["rent_received"]
+        assert {
+            lease["tenant_name"]
+            for lease in client.get(
+                f"/api/rental/leases?asset_id={parking['asset_id']}"
+            ).json()
+        } == {"Locataire parking demo"}
 
         bob = profiles["Bob demo"]
         assert client.post(f"/api/profiles/{bob['id']}/select", json={}).status_code == 200

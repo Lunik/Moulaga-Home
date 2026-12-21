@@ -242,7 +242,12 @@ function AuthenticatedApp({
               />
             )}
             {route.name === 'rental' && (
-              <RentalView tab={route.tab} navigate={navigate} profileId={activeProfile.id} />
+              <RentalView
+                tab={route.tab}
+                assetId={route.assetId}
+                navigate={navigate}
+                profileId={activeProfile.id}
+              />
             )}
             {route.name === 'family' && (
               <FamilyView activeProfile={activeProfile} manageProfiles={manageProfiles} />
