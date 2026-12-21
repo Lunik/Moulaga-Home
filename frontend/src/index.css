@@ -7358,3 +7358,82 @@ html[data-theme="light"] .document-file-icon {
     justify-content: space-between;
   }
 }
+
+/* Rental module ------------------------------------------------------------ */
+.rental-filters {
+  justify-content: flex-end;
+}
+
+.rental-filters .work-payslip-filter {
+  width: auto;
+  min-width: 9rem;
+}
+
+.rental-rent-grid {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0 0 1rem 3.7rem;
+}
+
+.rental-rent-row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) auto minmax(9rem, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--line);
+  border-radius: 0.6rem;
+  background: var(--surface-soft);
+  font-size: 0.82rem;
+}
+
+.rental-rent-row strong {
+  font-size: 0.86rem;
+}
+
+.rental-rent-row .icon-action {
+  width: 2rem;
+  height: 2rem;
+}
+
+.rental-rent-row.status-unpaid {
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+.rental-rent-row.status-partial {
+  border-color: rgba(247, 181, 0, 0.32);
+}
+
+.rental-rent-row .entity-attachment-panel {
+  grid-column: 1 / -1;
+}
+
+.rental-rent-month,
+.rental-rent-amount {
+  display: grid;
+  gap: 0.1rem;
+}
+
+.rental-rent-month small,
+.rental-rent-amount small {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.rental-rent-amount {
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .rental-rent-grid {
+    margin-left: 0;
+  }
+
+  .rental-rent-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .rental-rent-amount {
+    text-align: left;
+  }
+}

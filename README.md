@@ -21,6 +21,11 @@ restent dans une base SQLite locale et persistante.
   d'echeancier pour les credits, liens navigables entre biens, dettes et series recurrentes,
   biens immobiliers avec quote-part et emprunt associe, positions, valorisations,
   contributions et performance du portefeuille ;
+- gestion locative des biens « locatif » ou « commercial » : baux lies a une serie recurrente
+  de revenu, suivi mensuel des loyers encaisses, partiels ou impayes avec quittances jointes,
+  charges du bien configurables (trimestrielles par defaut) et assurance rattachees au budget
+  recurrent, decomptes de charges avec detection des periodes manquantes et pieces jointes,
+  frais exceptionnels avec factures, revenu net, rendements et taux d'occupation par annee ;
 - centre de demandes de mise a jour, accessible depuis la cloche de notification, pour les
   releves et fiches de paie manquants, les montants anciens, les documents absents et les
   informations patrimoniales, contractuelles ou de retraite a verifier ; les demandes peuvent

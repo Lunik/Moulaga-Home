@@ -11,6 +11,8 @@ export type DocumentsTab = 'overview' | 'all' | 'missing'
 
 export type WorkTab = 'overview' | 'salary' | 'pension'
 
+export type RentalTab = 'overview' | 'rents' | 'charges' | 'expenses'
+
 export type Route =
   | { name: 'dashboard' }
   | { name: 'accounts' }
@@ -19,6 +21,7 @@ export type Route =
   | { name: 'wealth'; tab: WealthTab; holdingsTab?: HoldingsTab; focusId?: number }
   | { name: 'documents'; tab: DocumentsTab }
   | { name: 'work'; tab: WorkTab; focusId?: number }
+  | { name: 'rental'; tab: RentalTab }
   | { name: 'family' }
   | { name: 'settings' }
 
@@ -36,6 +39,7 @@ const wealthTabs = new Set<WealthTab>(['overview', 'holdings', 'real-estate', 'd
 const holdingsTabs = new Set<HoldingsTab>(['positions', 'operations'])
 const documentsTabs = new Set<DocumentsTab>(['overview', 'all', 'missing'])
 const workTabs = new Set<WorkTab>(['overview', 'salary', 'pension'])
+const rentalTabs = new Set<RentalTab>(['overview', 'rents', 'charges', 'expenses'])
 
 export function useRoute(): [Route, (route: Route) => void] {
   const [route, setRoute] = useState<Route>(() => parseHash(window.location.hash))
@@ -83,6 +87,8 @@ export function routeHash(route: Route): string {
       return `#/documents/${route.tab}`
     case 'work':
       return `#/work/${route.tab}${route.focusId ? `/${route.focusId}` : ''}`
+    case 'rental':
+      return `#/rental/${route.tab}`
   }
 }
 
@@ -123,6 +129,10 @@ function parseHash(hash: string): Route {
       return focusId ? { name: 'work', tab, focusId } : { name: 'work', tab }
     }
     return { name: 'work', tab: 'overview' }
+  }
+  if (parts[0] === 'rental') {
+    const tab = parts[1] as RentalTab
+    return { name: 'rental', tab: rentalTabs.has(tab) ? tab : 'overview' }
   }
   if (parts[0] === 'family') return { name: 'family' }
   if (parts[0] === 'settings') return { name: 'settings' }

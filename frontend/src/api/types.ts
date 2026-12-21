@@ -286,6 +286,8 @@ export type RecurringType =
   | 'loan_payment'
   | 'tax'
   | 'salary'
+  | 'rental_income'
+  | 'rental_charge'
   | 'transfer'
   | 'other'
 
@@ -660,4 +662,136 @@ export interface WorkSummary {
   payslip_quarters: number
   validated_quarters: number
   required_quarters: number
+}
+
+export type RentStatus = 'paid' | 'partial' | 'unpaid' | 'upcoming'
+export type RentalFrequency = 'monthly' | 'quarterly' | 'yearly'
+export type RentalChargeKind =
+  | 'condo_fees'
+  | 'insurance'
+  | 'property_tax'
+  | 'management'
+  | 'utilities'
+  | 'other'
+export type RentalExpenseKind = 'works' | 'repair' | 'furniture' | 'fees' | 'tax' | 'other'
+
+export interface RentalLease {
+  id: number
+  asset_id: number
+  asset_name: string
+  tenant_name: string
+  start_date: string
+  end_date: string | null
+  rent_amount: Money
+  charges_amount: Money
+  deposit_amount: Money
+  payment_day: number
+  furnished: boolean
+  recurring_series_id: number | null
+  notes: string | null
+  active: boolean
+  monthly_total: Money
+}
+
+export interface RentalRentPeriod {
+  lease_id: number
+  period: string
+  due_date: string
+  amount_due: Money
+  amount_received: Money
+  received_on: string | null
+  payment_id: number | null
+  notes: string | null
+  status: RentStatus
+  attachment_count: number
+}
+
+export interface RentalPayment {
+  id: number
+  lease_id: number
+  period: string
+  amount_received: Money
+  received_on: string | null
+  notes: string | null
+}
+
+export interface RentalCharge {
+  id: number
+  asset_id: number
+  asset_name: string
+  kind: RentalChargeKind
+  label: string
+  provider: string | null
+  amount: Money
+  frequency: RentalFrequency
+  start_date: string
+  end_date: string | null
+  statement_expected: boolean
+  recurring_series_id: number | null
+  notes: string | null
+  active: boolean
+  annual_amount: Money
+  missing_statement_periods: string[]
+}
+
+export interface RentalChargeStatement {
+  id: number
+  asset_id: number
+  charge_id: number | null
+  period: string
+  amount: Money
+  recoverable_amount: Money
+  notes: string | null
+  attachment_count: number
+}
+
+export interface RentalExpense {
+  id: number
+  asset_id: number
+  spent_on: string
+  kind: RentalExpenseKind
+  label: string
+  amount: Money
+  notes: string | null
+  attachment_count: number
+}
+
+export interface RentalPropertySummary {
+  asset_id: number
+  asset_name: string
+  property_type: string
+  purchase_price: Money
+  active_lease_count: number
+  monthly_rent: Money
+  rent_due_to_date: Money
+  rent_received: Money
+  outstanding_rent: Money
+  charges: Money
+  exceptional_expenses: Money
+  net_income: Money
+  gross_yield: string | null
+  net_yield: string | null
+  occupancy_rate: string
+  missing_statement_count: number
+}
+
+export interface RentalMonthPoint {
+  period: string
+  rent_due: Money
+  rent_received: Money
+  charges: Money
+  exceptional_expenses: Money
+  net: Money
+}
+
+export interface RentalSummary {
+  year: number
+  properties: RentalPropertySummary[]
+  rent_due_to_date: Money
+  rent_received: Money
+  outstanding_rent: Money
+  charges: Money
+  exceptional_expenses: Money
+  net_income: Money
+  months: RentalMonthPoint[]
 }

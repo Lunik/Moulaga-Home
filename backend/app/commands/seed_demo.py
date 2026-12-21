@@ -1837,7 +1837,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         f" {result.contracts} contrat(s), "
         f"{result.contract_attachments} contrat(s) joint(s), "
         f"{result.payslips} fiche(s) de paie, "
-        f"{result.payslip_attachments} bulletin(s) joint(s)."
+        f"{result.payslip_attachments} bulletin(s) joint(s). "
+        f"{result.rental_leases} bail(baux), {result.rental_payments} loyer(s) encaisse(s), "
+        f"{result.rental_charges} charge(s) locative(s), "
+        f"{result.rental_statements} decompte(s), "
+        f"{result.rental_expenses} frais exceptionnel(s), "
+        f"{result.rental_attachments} piece(s) jointe(s) locative(s)."
     )
     return 0
 
