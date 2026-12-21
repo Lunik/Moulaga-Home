@@ -360,3 +360,70 @@ def test_summary_and_lists_are_separated_per_property(client):
     leases = client.get(f"/api/rental/leases?asset_id={first}").json()
     assert [lease["asset_id"] for lease in leases] == [first]
     assert client.get("/api/rental/summary?asset_id=999").status_code == 404
+
+
+def test_rental_documents_appear_in_document_center(client):
+    asset_id = _asset(client)
+    lease = client.post(
+        "/api/rental/leases",
+        json={
+            "asset_id": asset_id,
+            "tenant_name": "Locataire E",
+            "start_date": "2026-01-01",
+            "rent_amount": "400.00",
+        },
+    ).json()
+    paid = client.put(
+        f"/api/rental/leases/{lease['id']}/payments",
+        json={"period": "2026-01", "amount_received": "400.00"},
+    ).json()
+    client.put(
+        f"/api/rental/leases/{lease['id']}/payments",
+        json={"period": "2026-02", "amount_received": "400.00"},
+    )
+    client.post(
+        f"/api/rental/payments/{paid['id']}/attachments",
+        files={"file": ("quittance.pdf", b"quittance", "application/pdf")},
+    )
+    statement = client.post(
+        "/api/rental/statements",
+        json={"asset_id": asset_id, "period": "2026-04", "amount": "300.00"},
+    ).json()
+    expense = client.post(
+        "/api/rental/expenses",
+        json={
+            "asset_id": asset_id,
+            "spent_on": "2026-05-02",
+            "label": "Serrurier",
+            "amount": "150.00",
+            "kind": "repair",
+        },
+    ).json()
+    client.post(
+        f"/api/rental/expenses/{expense['id']}/attachments",
+        files={"file": ("facture.pdf", b"facture", "application/pdf")},
+    )
+
+    center = client.get("/api/documents").json()
+    documents = {item["kind"]: item for item in center["documents"]}
+    assert documents["rental_payment"]["resource_label"] == "Loyer 2026-01"
+    assert documents["rental_payment"]["resource_context"] == "Studio test · Locataire E"
+    assert documents["rental_expense"]["resource_context"] == "Studio test · Réparation"
+    assert client.get(documents["rental_expense"]["download_url"]).content == b"facture"
+    missing = {
+        (item["kind"], item["resource_id"])
+        for item in center["resources_without_documents"]
+        if item["kind"].startswith("rental_")
+    }
+    # The unreceipted February rent is not reported; the bare statement is.
+    assert missing == {("rental_statement", statement["id"])}
+
+    ignored = client.post(
+        f"/api/documents/resources/rental_statement/{statement['id']}/ignored"
+    )
+    assert ignored.status_code == 204
+    center = client.get("/api/documents").json()
+    assert all(
+        not item["kind"].startswith("rental_") for item in center["resources_without_documents"]
+    )
+    assert [item["kind"] for item in center["ignored_resources"]] == ["rental_statement"]

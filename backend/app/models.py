@@ -857,6 +857,9 @@ class RentalChargeStatement(Base):
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
     recoverable_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     charge: Mapped[RentalCharge | None] = relationship(back_populates="statements")
@@ -895,6 +898,9 @@ class RentalExpense(Base):
     label: Mapped[str] = mapped_column(String(200))
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     attachments: Mapped[list[RentalExpenseAttachment]] = relationship(

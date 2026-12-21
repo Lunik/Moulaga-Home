@@ -126,6 +126,9 @@ export type DocumentKind =
   | 'real_estate'
   | 'work_contract'
   | 'payslip'
+  | 'rental_payment'
+  | 'rental_statement'
+  | 'rental_expense'
 
 export interface DocumentItem {
   id: number

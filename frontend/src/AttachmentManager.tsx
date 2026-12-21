@@ -64,19 +64,19 @@ function attachmentConfig(owner: AttachmentOwner): AttachmentConfig {
       return {
         resourcePath: `/rental/payments/${owner.paymentId}`,
         attachmentQueryKey: ['rental', 'payment-attachments', owner.paymentId],
-        parentQueryKeys: [['rental']],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
       }
     case 'rental-statement':
       return {
         resourcePath: `/rental/statements/${owner.statementId}`,
         attachmentQueryKey: ['rental', 'statement-attachments', owner.statementId],
-        parentQueryKeys: [['rental']],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
       }
     case 'rental-expense':
       return {
         resourcePath: `/rental/expenses/${owner.expenseId}`,
         attachmentQueryKey: ['rental', 'expense-attachments', owner.expenseId],
-        parentQueryKeys: [['rental']],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
       }
   }
 }

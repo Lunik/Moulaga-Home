@@ -25,7 +25,8 @@ restent dans une base SQLite locale et persistante.
   de revenu, suivi mensuel des loyers encaisses, partiels ou impayes avec quittances jointes,
   charges du bien configurables (trimestrielles par defaut) et assurance rattachees au budget
   recurrent, decomptes de charges avec detection des periodes manquantes et pieces jointes,
-  frais exceptionnels avec factures, revenu net, rendements et taux d'occupation par annee ;
+  frais exceptionnels avec factures, revenu net, rendements et taux d'occupation par annee,
+  separes par bien ; quittances, decomptes et factures sont aussi listes dans Documents ;
 - centre de demandes de mise a jour, accessible depuis la cloche de notification, pour les
   releves et fiches de paie manquants, les montants anciens, les documents absents et les
   informations patrimoniales, contractuelles ou de retraite a verifier ; les demandes peuvent

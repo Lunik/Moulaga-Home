@@ -58,6 +58,12 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
     "balance_snapshots": {
         "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
     },
+    "rental_charge_statements": {
+        "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
+    "rental_expenses": {
+        "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
     "real_estate_assets": {
         "icon_path": "VARCHAR(512)",
         "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
