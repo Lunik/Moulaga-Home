@@ -63,9 +63,9 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.accounts == 11
     assert result.snapshots == 313
     assert result.categories == 12
-    assert result.recurring == 18
+    assert result.recurring == 22
     assert result.debts == 4
-    assert result.real_estate_assets == 2
+    assert result.real_estate_assets == 3
     assert result.holdings == 7
     assert result.holding_operations == 12
     assert result.households == 1
@@ -78,6 +78,12 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.contract_attachments == 1
     assert result.payslips == 10
     assert result.payslip_attachments == 1
+    assert result.rental_leases == 2
+    assert result.rental_payments == 27
+    assert result.rental_charges == 3
+    assert result.rental_statements == 7
+    assert result.rental_expenses == 2
+    assert result.rental_attachments == 3
 
     with TestClient(main.create_app()) as client:
         profiles = client.get("/api/profiles").json()
@@ -197,7 +203,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
         assert "/api/update-prompts" in paths
 
         recurring = client.get("/api/recurring").json()
-        assert len(recurring) == 14
+        assert len(recurring) == 18
         assert any(item["amount_type"] == "variable" for item in recurring)
         assert sum(item["recurring_type"] == "salary" for item in recurring) == 1
         assert len({item["account_id"] for item in recurring}) > 1
@@ -543,7 +549,7 @@ def test_seed_demo_scopes_multi_user_resources_through_routes(tmp_path, monkeypa
         alice_ownership = client.get(f"/api/profiles/{alice['id']}/ownership").json()
         assert len(alice_ownership["work_contract_ids"]) == 4
         assert len(alice_ownership["pension_profile_ids"]) == 1
-        assert len(alice_ownership["real_estate_asset_ids"]) == 2
+        assert len(alice_ownership["real_estate_asset_ids"]) == 3
         assert len(alice_ownership["debt_ids"]) == 3
 
         assert client.post(f"/api/profiles/{bob['id']}/select", json={}).status_code == 200
@@ -649,7 +655,7 @@ def test_seed_demo_refuses_overwrite_and_reset_reseeds(tmp_path, monkeypatch):
     old_files = {
         path for path in (tmp_path / "attached").rglob("*") if path.is_file()
     }
-    assert len(old_files) == 9
+    assert len(old_files) == 12
     with pytest.raises(seed.SeedError):
         asyncio.run(seed.seed_demo())
 
@@ -668,7 +674,7 @@ def test_seed_demo_refuses_overwrite_and_reset_reseeds(tmp_path, monkeypatch):
     new_files = {
         path for path in (tmp_path / "attached").rglob("*") if path.is_file()
     }
-    assert len(new_files) == 9
+    assert len(new_files) == 12
 
 
 def test_seed_demo_refuses_default_data_dir(tmp_path, monkeypatch):
@@ -695,3 +701,84 @@ def test_seed_demo_cli_output_hides_database_path(tmp_path, monkeypatch, capsys)
     assert "Donnees de demo generees" in captured.out
     assert str(tmp_path) not in captured.out
     assert "moulaga.db" not in captured.out
+
+
+def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
+    main, seed = _load_seed(tmp_path, monkeypatch)
+    asyncio.run(seed.seed_demo())
+
+    with TestClient(main.create_app()) as client:
+        profiles = {
+            profile["name"]: profile for profile in client.get("/api/profiles").json()
+        }
+        alice = profiles["Alice demo"]
+        assert client.post(f"/api/profiles/{alice['id']}/select", json={}).status_code == 200
+
+        leases = client.get("/api/rental/leases").json()
+        assert {lease["tenant_name"]: lease["active"] for lease in leases} == {
+            "Locataire actuel demo": True,
+            "Ancien locataire demo": False,
+        }
+        current = next(lease for lease in leases if lease["active"])
+        assert current["monthly_total"] == "650.00"
+        recurring = {item["id"]: item for item in client.get("/api/recurring").json()}
+        assert recurring[current["recurring_series_id"]]["recurring_type"] == "rental_income"
+        assert recurring[current["recurring_series_id"]]["amount"] == "650.00"
+        ended = next(lease for lease in leases if not lease["active"])
+        assert recurring[ended["recurring_series_id"]]["status"] == "ended"
+
+        today = date.today()
+        statuses: dict[str, str] = {}
+        for year in {today.year - 1, today.year}:
+            for rent in client.get(
+                f"/api/rental/leases/{current['id']}/rents?year={year}"
+            ).json():
+                statuses[rent["period"]] = rent["status"]
+        assert {"paid", "partial", "unpaid"} <= set(statuses.values())
+        receipts = [
+            rent
+            for year in {today.year - 1, today.year}
+            for rent in client.get(f"/api/rental/leases/{current['id']}/rents?year={year}").json()
+            if rent["attachment_count"] == 1
+        ]
+        assert len(receipts) == 1
+        receipt_files = client.get(
+            f"/api/rental/payments/{receipts[0]['payment_id']}/attachments"
+        ).json()
+        assert receipt_files[0]["original_name"] == "quittance-loyer-demo.txt"
+
+        charges = {charge["label"]: charge for charge in client.get("/api/rental/charges").json()}
+        condo = charges["Charges de copropriété"]
+        assert condo["frequency"] == "quarterly"
+        assert len(condo["missing_statement_periods"]) == 1
+        assert recurring[condo["recurring_series_id"]]["frequency"] == "quarterly"
+        insurance = charges["Assurance PNO"]
+        assert recurring[insurance["recurring_series_id"]]["recurring_type"] == "home_insurance"
+        assert charges["Taxe foncière"]["recurring_series_id"] is None
+
+        statements = client.get("/api/rental/statements").json()
+        assert len(statements) == 7
+        with_file = next(item for item in statements if item["attachment_count"] == 1)
+        files = client.get(f"/api/rental/statements/{with_file['id']}/attachments").json()
+        download = client.get(
+            f"/api/rental/statements/{with_file['id']}/attachments/{files[0]['id']}/download"
+        )
+        assert download.status_code == 200
+
+        expenses = client.get("/api/rental/expenses").json()
+        assert {expense["kind"] for expense in expenses} == {"repair", "works"}
+        assert sum(expense["attachment_count"] for expense in expenses) == 1
+
+        summary = client.get("/api/rental/summary").json()
+        studio = next(
+            item for item in summary["properties"] if item["asset_name"] == "Studio locatif demo"
+        )
+        assert studio["active_lease_count"] == 1
+        assert studio["gross_yield"] == "4.80"
+        assert studio["missing_statement_count"] == 1
+        assert len(summary["months"]) == 12
+
+        bob = profiles["Bob demo"]
+        assert client.post(f"/api/profiles/{bob['id']}/select", json={}).status_code == 200
+        assert client.get("/api/rental/leases").json() == []
+        assert client.get("/api/rental/summary").json()["properties"] == []
