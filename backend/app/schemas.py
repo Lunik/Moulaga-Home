@@ -1622,6 +1622,9 @@ class RentalRentPeriod(BaseModel):
     due_date: date
     amount_due: Decimal
     amount_received: Decimal
+    # Fees including VAT on the received rent, or on the expected one until recorded.
+    management_fees: Decimal
+    net_amount: Decimal
     received_on: date | None
     payment_id: int | None
     notes: str | None

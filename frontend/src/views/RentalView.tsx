@@ -1002,7 +1002,7 @@ function RentList({
               <span className="work-list-icon"><Icon name="alert" /></span>
               <span className="work-list-copy">
                 <span className="work-list-heading"><strong>{rent.period}</strong></span>
-                <small>{lease.tenant_name} · échéance {formatDate(rent.due_date)} · attendu {money(rent.amount_due)}</small>
+                <small>{lease.tenant_name} · échéance {formatDate(rent.due_date)} · attendu {money(rent.amount_due)}{Number(rent.management_fees) !== 0 && ' brut'}</small>
               </span>
               <span className="work-list-value"><strong>Loyer à renseigner</strong></span>
               <span className="row-actions">
@@ -1021,6 +1021,8 @@ function RentList({
           )
         }
         const key = `payment-${rent.payment_id}`
+        const hasFees = Number(rent.management_fees) !== 0
+        const gross = rent.payment_id === null ? rent.amount_due : rent.amount_received
         return (
           <article className="work-payslip-card" key={rent.period}>
             <span className="work-list-icon"><Icon name="receipt" /></span>
@@ -1033,11 +1035,12 @@ function RentList({
                 {lease.tenant_name} · échéance {formatDate(rent.due_date)}
                 {rent.received_on ? ` · reçu le ${formatDate(rent.received_on)}` : ''}
               </small>
+              {hasFees && <small>{money(gross)} brut − {money(rent.management_fees)} d'honoraires TTC</small>}
               {rent.notes && <small>{rent.notes}</small>}
             </span>
             <span className="work-list-value">
-              <strong>{money(rent.payment_id === null ? rent.amount_due : rent.amount_received)}</strong>
-              <small>{rent.payment_id === null ? 'attendu' : 'reçu'}</small>
+              <strong>{money(rent.net_amount)}</strong>
+              <small>{hasFees ? 'net ' : ''}{rent.payment_id === null ? 'attendu' : 'reçu'}</small>
             </span>
             <span className="row-actions">
               {rent.payment_id !== null && (

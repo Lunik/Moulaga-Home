@@ -386,6 +386,18 @@ def test_rate_based_management_fees_follow_rents(client):
         )
     assert summary()["charges"] == "53.51"
     assert summary()["net_income"] == "689.70"
+
+    def rents() -> dict:
+        response = client.get(f"/api/rental/leases/{lease['id']}/rents?year=2026")
+        return {
+            rent["period"]: (rent["management_fees"], rent["net_amount"])
+            for rent in response.json()
+        }
+
+    # Recorded months are net of their fees, the others net of the expected ones.
+    assert rents()["2026-01"] == ("39.11", "504.10")
+    assert rents()["2026-02"] == ("14.40", "185.60")
+    assert rents()["2026-12"] == ("39.11", "504.10")
     # (543.21 - 39.11) x 12 / 120000
     assert summary()["net_yield"] == "5.04"
 
@@ -400,6 +412,7 @@ def test_rate_based_management_fees_follow_rents(client):
         },
     )
     assert summary()["charges"] == "54.40"
+    assert rents()["2026-01"] == ("40.00", "503.21")
 
     # A rent change updates the planned fee and its budget series, not past months.
     client.patch(f"/api/rental/leases/{lease['id']}", json={"rent_amount": "556.79"})
@@ -424,6 +437,50 @@ def test_rate_based_management_fees_follow_rents(client):
     assert client.delete(f"/api/rental/leases/{lease['id']}").status_code == 204
     assert client.get("/api/rental/charges").json()[0]["amount"] == "0.00"
     assert series_amount() == "0.00"
+
+
+def test_fixed_management_fee_is_shared_between_simultaneous_leases(client):
+    asset_id = _asset(client)
+    leases = [
+        client.post(
+            "/api/rental/leases",
+            json={
+                "asset_id": asset_id,
+                "tenant_name": f"Colocataire {index}",
+                "start_date": start,
+                "rent_amount": "300.00",
+            },
+        ).json()["id"]
+        for index, start in enumerate(("2026-01-01", "2026-02-01", "2026-02-01"))
+    ]
+
+    def month(lease_id: int, period: str) -> tuple[str, str]:
+        rents = client.get(f"/api/rental/leases/{lease_id}/rents?year=2026").json()
+        rent = next(item for item in rents if item["period"] == period)
+        return rent["management_fees"], rent["net_amount"]
+
+    assert month(leases[0], "2026-01") == ("0.00", "300.00")
+    client.post(
+        "/api/rental/charges",
+        json={
+            "asset_id": asset_id,
+            "kind": "management",
+            "label": "Honoraires de gestion",
+            "amount": "50.00",
+            "frequency": "monthly",
+            "start_date": "2026-01-01",
+        },
+    )
+    assert month(leases[0], "2026-01") == ("50.00", "250.00")
+    # Shares are rounded without losing a cent: 50.00 in total.
+    assert [month(lease_id, "2026-02")[0] for lease_id in leases] == ["16.67", "16.66", "16.67"]
+
+    # A fixed fee stays due when nothing was received.
+    client.put(
+        f"/api/rental/leases/{leases[0]}/payments",
+        json={"period": "2026-01", "amount_received": "0.00"},
+    )
+    assert month(leases[0], "2026-01") == ("50.00", "-50.00")
 
 
 def test_v32_rental_charges_gain_optional_fee_rate(tmp_path, monkeypatch):

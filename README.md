@@ -22,7 +22,7 @@ restent dans une base SQLite locale et persistante.
   biens immobiliers avec quote-part et emprunt associe, positions, valorisations,
   contributions et performance du portefeuille ;
 - gestion locative des biens « locatif » ou « commercial » : baux lies a une serie recurrente
-  de revenu, suivi mensuel des loyers encaisses ou a renseigner avec quittances jointes,
+  de revenu, suivi mensuel des loyers encaisses ou a renseigner, nets d'honoraires, avec quittances jointes,
   honoraires de gestion avec societe, en montant fixe ou en pourcentage HT des loyers plus TVA,
   charges du bien configurables (trimestrielles par defaut) et assurance rattachees au budget
   recurrent, decomptes de charges avec detection des periodes manquantes et pieces jointes,

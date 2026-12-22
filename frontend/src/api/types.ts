@@ -701,6 +701,8 @@ export interface RentalRentPeriod {
   due_date: string
   amount_due: Money
   amount_received: Money
+  management_fees: Money
+  net_amount: Money
   received_on: string | null
   payment_id: number | null
   notes: string | null

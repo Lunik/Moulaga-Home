@@ -484,18 +484,108 @@ async def delete_lease(
 # --------------------------------------------------------------------------- #
 # Rent periods & payments
 # --------------------------------------------------------------------------- #
+async def _lease_management_fees(
+    session: AsyncSession, lease: RentalLease, periods: list[str]
+) -> dict[str, Decimal]:
+    """Management fees borne by ``lease`` each month, including VAT.
+
+    Fees belong to the property: leases running the same month share them in
+    proportion to their rents, received or else expected. A statement replaces
+    the computed fee, as in the net income.
+    """
+    if not periods:
+        return {}
+    charges = (
+        await session.scalars(
+            select(RentalCharge).where(
+                RentalCharge.asset_id == lease.asset_id,
+                RentalCharge.kind == "management",
+            )
+        )
+    ).all()
+    if not charges:
+        return {}
+    leases = (
+        await session.scalars(
+            select(RentalLease)
+            .where(RentalLease.asset_id == lease.asset_id)
+            .order_by(RentalLease.id)
+        )
+    ).all()
+    received = {
+        (payment.lease_id, payment.period): money(payment.amount_received)
+        for payment in (
+            await session.scalars(
+                select(RentalPayment).where(
+                    RentalPayment.lease_id.in_([item.id for item in leases]),
+                    RentalPayment.period.in_(periods),
+                )
+            )
+        ).all()
+    }
+    statements = {
+        (statement.charge_id, statement.period): money(statement.amount)
+        for statement in (
+            await session.scalars(
+                select(RentalChargeStatement).where(
+                    RentalChargeStatement.charge_id.in_([charge.id for charge in charges]),
+                    RentalChargeStatement.period.in_(periods),
+                )
+            )
+        ).all()
+    }
+    first, last = period_start(periods[0]), period_end(periods[-1])
+    charged = {charge.id: set(charge_periods(charge, first, last)) for charge in charges}
+
+    fees: dict[str, Decimal] = {}
+    for period in periods:
+        running = [
+            item for item in leases if lease_periods(item, period_start(period), period_end(period))
+        ]
+        rents = [
+            received.get((item.id, period), lease_monthly_total(item)) for item in running
+        ]
+        total_rents = sum(rents, ZERO)
+        total_fees = ZERO
+        for charge in charges:
+            if period in charged[charge.id]:
+                statement = statements.get((charge.id, period))
+                total_fees += (
+                    statement
+                    if statement is not None
+                    else charge_expected_amount(charge, total_rents)
+                )
+        # Nothing received at all: a fixed fee is still due, share it on expected rents.
+        weights = rents if total_rents else [lease_monthly_total(item) for item in running]
+        if not sum(weights, ZERO):
+            weights = [Decimal(1)] * len(running)
+        total_weight = sum(weights, ZERO)
+        index = next(i for i, item in enumerate(running) if item.id == lease.id)
+        before = sum(weights[:index], ZERO)
+        # Rounding cumulated shares keeps their sum equal to the fees of the month.
+        fees[period] = money(total_fees * (before + weights[index]) / total_weight) - money(
+            total_fees * before / total_weight
+        )
+    return fees
+
+
 def _rent_period(
     lease: RentalLease,
     period: str,
     payment: RentalPayment | None,
+    management_fees: Decimal,
     attachment_count: int = 0,
 ) -> RentalRentPeriod:
+    amount_due = lease_monthly_total(lease)
+    amount_received = money(payment.amount_received) if payment else ZERO
     return RentalRentPeriod(
         lease_id=lease.id,
         period=period,
         due_date=lease_due_date(lease, period),
-        amount_due=lease_monthly_total(lease),
-        amount_received=money(payment.amount_received) if payment else ZERO,
+        amount_due=amount_due,
+        amount_received=amount_received,
+        management_fees=management_fees,
+        net_amount=money((amount_received if payment else amount_due) - management_fees),
         received_on=payment.received_on if payment else None,
         payment_id=payment.id if payment else None,
         notes=payment.notes if payment else None,
@@ -529,11 +619,13 @@ async def list_lease_rents(
         RentalPaymentAttachment.payment_id,
         [payment.id for payment in payments.values()],
     )
+    fees = await _lease_management_fees(session, lease, periods)
     return [
         _rent_period(
             lease,
             period,
             payments.get(period),
+            fees.get(period, ZERO),
             counts.get(payments[period].id, 0) if period in payments else 0,
         )
         for period in periods
