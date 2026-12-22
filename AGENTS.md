@@ -78,8 +78,8 @@ Le dashboard doit montrer :
   fixe TTC par echeance, soit un taux HT (`fee_rate`) + TVA (`fee_vat_rate`), toujours mensuel : le
   revenu net l'applique aux loyers et provisions encaisses du mois, le prevu et la serie budgetaire
   au total des baux en cours. HT et TVA sont arrondis separement, un decompte saisi reste prioritaire.
-- Un loyer echu sans encaissement saisi est « a renseigner » ; il n'est affiche « impaye » que si un
-  encaissement de 0 est enregistre. L'API renvoie `unpaid` dans les deux cas.
+- Un loyer n'a pas de statut de paiement (paye, partiel, impaye) : seul le montant recu est affiche.
+  Un loyer echu sans encaissement saisi est « a renseigner » ; un encaissement de 0 est une saisie.
   Les loyers encaisses se saisissent avant deduction de ces honoraires.
 - Les pieces jointes locatives sont portees par les loyers encaisses, les decomptes de charges et
   les frais exceptionnels, jamais par le bail. Dans Documents, chaque loyer encaisse attend

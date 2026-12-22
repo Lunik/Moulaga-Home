@@ -667,7 +667,6 @@ export interface WorkSummary {
   required_quarters: number
 }
 
-export type RentStatus = 'paid' | 'partial' | 'unpaid' | 'upcoming'
 export type RentalFrequency = 'monthly' | 'quarterly' | 'yearly'
 export type RentalChargeKind =
   | 'condo_fees'
@@ -705,7 +704,6 @@ export interface RentalRentPeriod {
   received_on: string | null
   payment_id: number | null
   notes: string | null
-  status: RentStatus
   attachment_count: number
 }
 
@@ -770,7 +768,6 @@ export interface RentalPropertySummary {
   monthly_rent: Money
   rent_due_to_date: Money
   rent_received: Money
-  outstanding_rent: Money
   charges: Money
   exceptional_expenses: Money
   net_income: Money
@@ -794,7 +791,6 @@ export interface RentalSummary {
   properties: RentalPropertySummary[]
   rent_due_to_date: Money
   rent_received: Money
-  outstanding_rent: Money
   charges: Money
   exceptional_expenses: Money
   net_income: Money

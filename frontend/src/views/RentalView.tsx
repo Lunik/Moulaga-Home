@@ -33,7 +33,6 @@ import type {
   RentalPayment,
   RentalRentPeriod,
   RentalSummary,
-  RentStatus,
 } from '../api/types'
 import { routeHash, type RentalTab, type Route } from '../routing'
 import {
@@ -86,13 +85,6 @@ const frequencyLabels: Record<RentalFrequency, string> = {
   monthly: 'mensuelle',
   quarterly: 'trimestrielle',
   yearly: 'annuelle',
-}
-
-const rentStatusLabels: Record<RentStatus, { label: string; tone: 'positive' | 'warning' | 'negative' | 'neutral' }> = {
-  paid: { label: 'Encaissé', tone: 'positive' },
-  partial: { label: 'Partiel', tone: 'warning' },
-  unpaid: { label: 'Impayé', tone: 'negative' },
-  upcoming: { label: 'À venir', tone: 'neutral' },
 }
 
 const roundCents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
@@ -411,20 +403,13 @@ export function RentalView({
       {hasProperties && tab === 'overview' && (
         <div className="view-stack">
           {filters}
-          <section className="metric-grid">
+          <section className="metric-grid metric-grid-three">
             <MetricCard
               label={`Loyers encaissés ${year}`}
               value={money(summary.data?.rent_received)}
               detail={`Attendus à date : ${money(summary.data?.rent_due_to_date)}`}
               icon="receipt"
               tone="positive"
-            />
-            <MetricCard
-              label="Loyers impayés"
-              value={money(summary.data?.outstanding_rent)}
-              detail="Échéances passées non soldées ou à renseigner"
-              icon="alert"
-              tone={Number(summary.data?.outstanding_rent ?? 0) > 0 ? 'negative' : undefined}
             />
             <MetricCard
               label="Charges et frais"
@@ -488,7 +473,6 @@ export function RentalView({
                         <small>
                           Encaissé {money(property.rent_received)} · Charges {money(property.charges)}
                           {' · '}Frais {money(property.exceptional_expenses)}
-                          {Number(property.outstanding_rent) > 0 && ` · Impayés ${money(property.outstanding_rent)}`}
                         </small>
                       </span>
                       <span className="work-list-value">
@@ -1011,8 +995,8 @@ function RentList({
       )}
       {rents.error && <p className="form-error">{errorMessage(rents.error)}</p>}
       {items.map((rent) => {
-        // Nothing entered for a past due date: to fill in, not (yet) an unpaid rent.
-        if (rent.payment_id === null && rent.status === 'unpaid') {
+        // Nothing entered for a past due date: to fill in.
+        if (rent.payment_id === null && rent.due_date <= localDateInputValue()) {
           return (
             <article className="work-payslip-card missing-payslip-card" key={rent.period}>
               <span className="work-list-icon"><Icon name="alert" /></span>
@@ -1025,18 +1009,17 @@ function RentList({
                 <button
                   className="secondary-button small-button missing-payslip-create"
                   type="button"
-                  aria-label={`Marquer le loyer de ${formatMonth(rent.period)} comme encaissé`}
+                  aria-label={`Renseigner le loyer de ${formatMonth(rent.period)} avec le montant attendu`}
                   disabled={quickPay.isPending}
                   onClick={() => quickPay.mutate(rent)}
                 >
-                  <Icon name="check" /> Encaissé
+                  <Icon name="check" /> Renseigner
                 </button>
                 {editButton(rent)}
               </span>
             </article>
           )
         }
-        const status = rentStatusLabels[rent.status]
         const key = `payment-${rent.payment_id}`
         return (
           <article className="work-payslip-card" key={rent.period}>
@@ -1044,7 +1027,7 @@ function RentList({
             <span className="work-list-copy">
               <span className="work-list-heading">
                 <strong>{rent.period}</strong>
-                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+                {rent.payment_id === null && <StatusBadge>À venir</StatusBadge>}
               </span>
               <small>
                 {lease.tenant_name} · échéance {formatDate(rent.due_date)}
@@ -1054,7 +1037,7 @@ function RentList({
             </span>
             <span className="work-list-value">
               <strong>{money(rent.payment_id === null ? rent.amount_due : rent.amount_received)}</strong>
-              <small>{rent.payment_id === null ? 'attendu' : `sur ${money(rent.amount_due)}`}</small>
+              <small>{rent.payment_id === null ? 'attendu' : 'reçu'}</small>
             </span>
             <span className="row-actions">
               {rent.payment_id !== null && (

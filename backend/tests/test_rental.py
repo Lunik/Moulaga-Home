@@ -84,20 +84,24 @@ def test_lease_creates_recurring_income_and_tracks_rents(client):
     assert [rent["period"] for rent in rents][0] == "2026-02"
     assert len(rents) == 11
 
-    paid = client.put(
+    recorded = client.put(
         f"/api/rental/leases/{body['id']}/payments",
         json={"period": "2026-02", "amount_received": "650.00", "received_on": "2026-02-05"},
     )
-    assert paid.status_code == 200
-    partial = client.put(
+    assert recorded.status_code == 200
+    corrected = client.put(
         f"/api/rental/leases/{body['id']}/payments",
         json={"period": "2026-03", "amount_received": "300.00"},
     )
-    assert partial.status_code == 200
+    assert corrected.status_code == 200
     # Upserting the same month replaces the amount instead of adding a row.
     client.put(
         f"/api/rental/leases/{body['id']}/payments",
         json={"period": "2026-03", "amount_received": "350.00"},
+    )
+    client.put(
+        f"/api/rental/leases/{body['id']}/payments",
+        json={"period": "2026-04", "amount_received": "0.00"},
     )
     out_of_lease = client.put(
         f"/api/rental/leases/{body['id']}/payments",
@@ -105,14 +109,18 @@ def test_lease_creates_recurring_income_and_tracks_rents(client):
     )
     assert out_of_lease.status_code == 422
 
-    statuses = {
-        rent["period"]: rent["status"]
+    rents = {
+        rent["period"]: rent
         for rent in client.get(f"/api/rental/leases/{body['id']}/rents?year=2026").json()
     }
-    assert statuses["2026-02"] == "paid"
-    assert statuses["2026-03"] == "partial"
-    assert statuses["2026-04"] == "unpaid"
-    assert statuses["2026-07"] == "upcoming"
+    assert rents["2026-02"]["amount_received"] == "650.00"
+    assert rents["2026-03"]["amount_received"] == "350.00"
+    # A recorded zero is a value; a month without record is left to fill in.
+    assert rents["2026-04"]["amount_received"] == "0.00"
+    assert rents["2026-04"]["payment_id"] is not None
+    assert rents["2026-05"]["payment_id"] is None
+    # Rents carry no payment status.
+    assert all("status" not in rent for rent in rents.values())
 
     # Changing the rent keeps the linked budget series aligned.
     updated = client.patch(f"/api/rental/leases/{body['id']}", json={"rent_amount": "620.00"})
@@ -242,9 +250,10 @@ def test_charges_default_quarterly_statements_and_summary(client):
     assert len(summary["properties"]) == 1
     prop = summary["properties"][0]
     assert prop["rent_received"] == "2750.00"
-    # January to June are due by 2026-06-15 (payment day 1); June is unpaid.
+    # January to June are due by 2026-06-15 (payment day 1); June is not recorded.
     assert prop["rent_due_to_date"] == "3300.00"
-    assert prop["outstanding_rent"] == "550.00"
+    assert "outstanding_rent" not in prop
+    assert "outstanding_rent" not in summary
     # Q1 uses the statement (280), Q2 the configured amount (300), plus yearly insurance.
     assert prop["charges"] == "700.00"
     assert prop["exceptional_expenses"] == "900.00"

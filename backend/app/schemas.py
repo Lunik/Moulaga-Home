@@ -1625,7 +1625,6 @@ class RentalRentPeriod(BaseModel):
     received_on: date | None
     payment_id: int | None
     notes: str | None
-    status: Literal["paid", "partial", "unpaid", "upcoming"]
     attachment_count: int = 0
 
 
@@ -1766,7 +1765,6 @@ class RentalPropertySummary(BaseModel):
     monthly_rent: Decimal
     rent_due_to_date: Decimal
     rent_received: Decimal
-    outstanding_rent: Decimal
     charges: Decimal
     exceptional_expenses: Decimal
     net_income: Decimal
@@ -1781,7 +1779,6 @@ class RentalSummary(BaseModel):
     properties: list[RentalPropertySummary]
     rent_due_to_date: Decimal
     rent_received: Decimal
-    outstanding_rent: Decimal
     charges: Decimal
     exceptional_expenses: Decimal
     net_income: Decimal

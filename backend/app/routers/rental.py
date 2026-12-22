@@ -488,30 +488,17 @@ def _rent_period(
     lease: RentalLease,
     period: str,
     payment: RentalPayment | None,
-    today: date,
     attachment_count: int = 0,
 ) -> RentalRentPeriod:
-    due = lease_monthly_total(lease)
-    received = money(payment.amount_received) if payment else ZERO
-    due_date = lease_due_date(lease, period)
-    if received >= due and payment is not None:
-        status = "paid"
-    elif received > ZERO:
-        status = "partial"
-    elif due_date > today:
-        status = "upcoming"
-    else:
-        status = "unpaid"
     return RentalRentPeriod(
         lease_id=lease.id,
         period=period,
-        due_date=due_date,
-        amount_due=due,
-        amount_received=received,
+        due_date=lease_due_date(lease, period),
+        amount_due=lease_monthly_total(lease),
+        amount_received=money(payment.amount_received) if payment else ZERO,
         received_on=payment.received_on if payment else None,
         payment_id=payment.id if payment else None,
         notes=payment.notes if payment else None,
-        status=status,
         attachment_count=attachment_count,
     )
 
@@ -524,8 +511,7 @@ async def list_lease_rents(
     session: AsyncSession = Depends(get_session),
 ) -> list[RentalRentPeriod]:
     lease = await _require_lease(session, lease_id, profile.id)
-    today = local_today()
-    target_year = year or today.year
+    target_year = year or local_today().year
     periods = lease_periods(lease, date(target_year, 1, 1), date(target_year, 12, 31))
     payments = {
         payment.period: payment
@@ -548,7 +534,6 @@ async def list_lease_rents(
             lease,
             period,
             payments.get(period),
-            today,
             counts.get(payments[period].id, 0) if period in payments else 0,
         )
         for period in periods
@@ -1313,21 +1298,20 @@ async def get_summary(
         ):
             continue
 
-        due_to_date = received = outstanding = ZERO
+        due_to_date = received = ZERO
         occupied: set[str] = set()
         received_by_period: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for lease in asset_leases:
             for period in lease_periods(lease, year_start, year_end):
                 payment = payment_by_key.get((lease.id, period))
                 amount_due = lease_monthly_total(lease)
-                paid = money(payment.amount_received) if payment else ZERO
+                amount_received = money(payment.amount_received) if payment else ZERO
                 months[period]["rent_due"] += amount_due
-                months[period]["rent_received"] += paid
-                received += paid
-                received_by_period[period] += paid
+                months[period]["rent_received"] += amount_received
+                received += amount_received
+                received_by_period[period] += amount_received
                 if lease_due_date(lease, period) <= today:
                     due_to_date += amount_due
-                    outstanding += max(ZERO, amount_due - paid)
                 if period_start(period) <= elapsed_end:
                     occupied.add(period)
 
@@ -1386,7 +1370,6 @@ async def get_summary(
                 monthly_rent=monthly_rent,
                 rent_due_to_date=money(due_to_date),
                 rent_received=money(received),
-                outstanding_rent=money(outstanding),
                 charges=money(charges_total),
                 exceptional_expenses=money(exceptional),
                 net_income=money(received - charges_total - exceptional),
@@ -1409,7 +1392,6 @@ async def get_summary(
         properties=properties,
         rent_due_to_date=total("rent_due_to_date"),
         rent_received=total("rent_received"),
-        outstanding_rent=total("outstanding_rent"),
         charges=total("charges"),
         exceptional_expenses=total("exceptional_expenses"),
         net_income=total("net_income"),

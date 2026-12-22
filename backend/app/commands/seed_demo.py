@@ -1680,24 +1680,17 @@ async def _seed_rental(
                 received_on=month.replace(day=5),
             )
         )
-    # Paid months, one confirmed unpaid, one partial, then a month left to fill in.
+    # The latest due month is left to fill in.
     for offset in range(12, 0, -1):
         if offset == 1:
             continue
         month = add_month(anchor, -offset)
-        partial = offset == 2
-        unpaid = offset == 4
         payments.append(
             RentalPayment(
                 lease_id=current_lease.id,
                 period=f"{month.year:04d}-{month.month:02d}",
-                amount_received=money("0.00" if unpaid else "300.00" if partial else "650.00"),
-                received_on=None if unpaid else month.replace(day=8 if partial else 5),
-                notes=(
-                    "Loyer impayé, relance envoyée"
-                    if unpaid
-                    else "Paiement partiel, solde attendu" if partial else None
-                ),
+                amount_received=money("650.00"),
+                received_on=month.replace(day=5),
             )
         )
     session.add_all(payments)

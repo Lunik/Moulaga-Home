@@ -729,22 +729,17 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         assert recurring[ended["recurring_series_id"]]["status"] == "ended"
 
         today = date.today()
-        statuses: dict[str, str] = {}
-        for year in {today.year - 1, today.year}:
-            for rent in client.get(
-                f"/api/rental/leases/{current['id']}/rents?year={year}"
-            ).json():
-                statuses[rent["period"]] = rent["status"]
-        assert {"paid", "partial", "unpaid"} <= set(statuses.values())
-        unpaid_payment_ids = [
-            rent["payment_id"]
-            for year in {today.year - 1, today.year}
+        due_rents = [
+            rent
+            for year in (today.year - 1, today.year)
             for rent in client.get(f"/api/rental/leases/{current['id']}/rents?year={year}").json()
-            if rent["status"] == "unpaid"
+            if rent["due_date"] <= today.isoformat()
         ]
-        # One month left to fill in and one confirmed unpaid.
-        assert None in unpaid_payment_ids
-        assert any(payment_id is not None for payment_id in unpaid_payment_ids)
+        # Recorded months and at least one due month left to fill in.
+        assert any(rent["payment_id"] is None for rent in due_rents)
+        assert {
+            rent["amount_received"] for rent in due_rents if rent["payment_id"] is not None
+        } == {"650.00"}
         receipts = [
             rent
             for year in {today.year - 1, today.year}

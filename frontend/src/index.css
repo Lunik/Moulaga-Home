@@ -1698,6 +1698,10 @@ html[data-numeric-values="hidden"] .recharts-cartesian-axis-tick-value {
   gap: 1rem;
 }
 
+.metric-grid-three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
 .metric-card {
   display: flex;
   align-items: flex-start;
