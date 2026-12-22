@@ -36,7 +36,7 @@ from .models import Base
 logger = logging.getLogger("moulaga.migrations")
 
 MULTI_USER_SCHEMA_VERSION = 26
-SCHEMA_VERSION = 31
+SCHEMA_VERSION = 32
 OBSOLETE_TABLES = frozenset(
     {
         "categorization_rules",
@@ -56,6 +56,15 @@ OBSOLETE_COLUMNS: dict[str, frozenset[str]] = {
 # Values are the SQLite column definitions used by ``ALTER TABLE ADD COLUMN``.
 EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
     "balance_snapshots": {
+        "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
+    "rental_payments": {
+        "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
+    "rental_charge_statements": {
+        "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
+    "rental_expenses": {
         "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
     },
     "real_estate_assets": {

@@ -20,6 +20,7 @@ const DocumentsView = lazy(() => import('./views/DocumentsView').then((module) =
 const FamilyView = lazy(() => import('./views/FamilyView').then((module) => ({ default: module.FamilyView })))
 const SettingsView = lazy(() => import('./views/SettingsView').then((module) => ({ default: module.SettingsView })))
 const WealthView = lazy(() => import('./views/WealthView').then((module) => ({ default: module.WealthView })))
+const RentalView = lazy(() => import('./views/RentalView').then((module) => ({ default: module.RentalView })))
 const WorkView = lazy(() => import('./views/WorkView').then((module) => ({ default: module.WorkView })))
 
 const navigation: Array<{
@@ -34,6 +35,7 @@ const navigation: Array<{
   { id: 'budget', label: 'Budget', caption: 'Prévisions récurrentes', icon: 'budget', route: { name: 'budget', tab: 'overview' } },
   { id: 'wealth', label: 'Patrimoine', caption: 'Actifs & dettes', icon: 'wealth', route: { name: 'wealth', tab: 'overview' } },
   { id: 'documents', label: 'Documents', caption: 'Pièces & justificatifs', icon: 'documents', route: { name: 'documents', tab: 'overview' } },
+  { id: 'rental', label: 'Location', caption: 'Loyers & charges', icon: 'home', route: { name: 'rental', tab: 'overview' } },
   { id: 'work', label: 'Travail', caption: 'Salaires & retraite', icon: 'briefcase', route: { name: 'work', tab: 'overview' } },
   { id: 'family', label: 'Famille', caption: 'Foyer & membres', icon: 'family', route: { name: 'family' } },
   { id: 'settings', label: 'Paramètres', caption: 'Préférences locales', icon: 'settings', route: { name: 'settings' } },
@@ -116,6 +118,7 @@ function AuthenticatedApp({
       queryClient.invalidateQueries({ queryKey: ['work-contracts'] }),
       queryClient.invalidateQueries({ queryKey: ['work-payslips'] }),
       queryClient.invalidateQueries({ queryKey: ['work-pension'] }),
+      queryClient.invalidateQueries({ queryKey: ['rental'] }),
       queryClient.invalidateQueries({ queryKey: ['update-prompts'] }),
     ])
   }
@@ -234,6 +237,14 @@ function AuthenticatedApp({
               <WorkView
                 focusId={route.focusId}
                 tab={route.tab}
+                navigate={navigate}
+                profileId={activeProfile.id}
+              />
+            )}
+            {route.name === 'rental' && (
+              <RentalView
+                tab={route.tab}
+                assetId={route.assetId}
                 navigate={navigate}
                 profileId={activeProfile.id}
               />
@@ -470,6 +481,8 @@ function titleForRoute(route: Route): string {
       return 'Documents'
     case 'work':
       return 'Travail'
+    case 'rental':
+      return 'Gestion locative'
     case 'family':
       return 'Famille'
     case 'settings':

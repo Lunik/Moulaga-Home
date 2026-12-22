@@ -55,6 +55,8 @@ cd frontend && npm run build && npm run lint
 - Un compte archive est en lecture seule jusqu'a sa restauration explicite.
 - Les pieces jointes restent sous `MOULAGA_DATA_DIR/attached`, hors Git, dans des chemins haches.
 - Les projections de livrets reposent sur le taux du compte et n'anticipent aucun versement.
+- La gestion locative herite de la propriete du bien et n'alimente le budget que via les series
+  recurrentes liees aux baux et aux charges.
 - Toute fonctionnalite ajoutee ou modifiee doit avoir un scenario synthetique dans
   `backend/app/commands/seed_demo.py` et une assertion de contrat dans
   `backend/tests/test_seed_demo.py`.

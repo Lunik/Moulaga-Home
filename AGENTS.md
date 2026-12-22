@@ -30,7 +30,8 @@ Règles :
 ### Backend
 
 Les routes FastAPI sont decoupees par domaine dans `backend/app/routers/` : budget, comptes,
-categories, recurrents, patrimoine, foyers et preferences.
+categories, recurrents, patrimoine, gestion locative (`rental.py`), travail, foyers et
+preferences.
 
 Le schema persistant est dans `backend/app/models.py`, les DTO dans `backend/app/schemas.py` et le
 versionnement non destructif dans `backend/app/migrations.py`.
@@ -64,6 +65,18 @@ Le dashboard doit montrer :
 - Un compte archive est consultable et restaurable, mais toutes ses autres mutations sont refusees.
 - Les projections de livrets utilisent le taux configurable du compte et excluent les versements futurs.
 - Les mutations d'un foyer exigent un acteur et un role suffisant.
+- La gestion locative suit la propriete du bien immobilier parent : baux, encaissements, charges,
+  decomptes et frais ne sont visibles et modifiables que par les proprietaires du bien.
+- Un bail ou une charge du bien peut etre lie a une serie recurrente (`rental_income`,
+  `rental_charge`, `home_insurance`, `tax`) ; seule cette serie alimente le budget. Modifier le
+  montant ou la frequence met la serie a jour, et une fin passee termine la serie.
+- Les loyers encaisses sont un releve mensuel par bail (un enregistrement par mois), pas un
+  registre d'operations. Les charges du bien sont trimestrielles par defaut ; un decompte saisi
+  remplace le montant configure de sa periode dans le revenu net.
+- Les pieces jointes locatives sont portees par les loyers encaisses, les decomptes de charges et
+  les frais exceptionnels, jamais par le bail. Dans Documents, chaque loyer encaisse attend
+  sa quittance : loyers, decomptes et frais sans piece sont signales a completer et ignorables ;
+  seuls ceux des 3 derniers mois declenchent un rappel.
 
 L'evolution multi-utilisateur, ses trois natures de propriete et ses invariants de partage sont
 decrits dans `MULTI_USER.md`.

@@ -745,6 +745,8 @@ function RecurringSeriesModal({
             <option value="loan_payment">Remboursement de crédit</option>
             <option value="tax">Impôt ou taxe</option>
             <option value="salary">Salaire ou revenu</option>
+            <option value="rental_income">Revenu locatif</option>
+            <option value="rental_charge">Charge locative</option>
             <option value="transfer">Virement entre comptes</option>
             <option value="other">Autre</option>
             {item?.recurring_type === 'uncategorized' && (
@@ -1135,6 +1137,8 @@ function recurringTypeLabel(type: RecurringType, customType: string | null): str
     loan_payment: 'Remboursement de crédit',
     tax: 'Impôt ou taxe',
     salary: 'Salaire ou revenu',
+    rental_income: 'Revenu locatif',
+    rental_charge: 'Charge locative',
     transfer: 'Virement entre comptes',
   }
   return type === 'other' ? customType || 'Autre' : labels[type]

@@ -12,6 +12,9 @@ export type AttachmentOwner =
   | { kind: 'real-estate'; assetId: number }
   | { kind: 'work-contract'; contractId: number }
   | { kind: 'payslip'; payslipId: number }
+  | { kind: 'rental-payment'; paymentId: number }
+  | { kind: 'rental-statement'; statementId: number }
+  | { kind: 'rental-expense'; expenseId: number }
 
 interface AttachmentConfig {
   resourcePath: string
@@ -56,6 +59,24 @@ function attachmentConfig(owner: AttachmentOwner): AttachmentConfig {
         resourcePath: `/work/payslips/${owner.payslipId}`,
         attachmentQueryKey: ['work-payslip-attachments', owner.payslipId],
         parentQueryKeys: [['work-payslips'], ['documents']],
+      }
+    case 'rental-payment':
+      return {
+        resourcePath: `/rental/payments/${owner.paymentId}`,
+        attachmentQueryKey: ['rental', 'payment-attachments', owner.paymentId],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
+      }
+    case 'rental-statement':
+      return {
+        resourcePath: `/rental/statements/${owner.statementId}`,
+        attachmentQueryKey: ['rental', 'statement-attachments', owner.statementId],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
+      }
+    case 'rental-expense':
+      return {
+        resourcePath: `/rental/expenses/${owner.expenseId}`,
+        attachmentQueryKey: ['rental', 'expense-attachments', owner.expenseId],
+        parentQueryKeys: [['rental'], ['documents'], ['update-prompts']],
       }
   }
 }

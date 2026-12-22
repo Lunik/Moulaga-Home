@@ -730,3 +730,198 @@ class PensionProfile(Base):
     notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     profile: Mapped[Profile] = relationship()
+
+
+# --------------------------------------------------------------------------- #
+# Rental management: leases, received rents, property charges and expenses.
+# Access always follows the ownership of the parent real-estate asset.
+# --------------------------------------------------------------------------- #
+class RentalLease(Base):
+    """A lease (bail) of a real-estate asset; amounts are monthly."""
+
+    __tablename__ = "rental_leases"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("real_estate_assets.id", ondelete="CASCADE"), index=True
+    )
+    tenant_name: Mapped[str] = mapped_column(String(120))
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    rent_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    charges_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    deposit_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    payment_day: Mapped[int] = mapped_column(Integer, default=1)
+    furnished: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    recurring_series_id: Mapped[int | None] = mapped_column(
+        ForeignKey("recurring_series.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=True
+    )
+
+    asset: Mapped[RealEstateAsset] = relationship()
+    recurring_series: Mapped[RecurringSeries | None] = relationship()
+    payments: Mapped[list[RentalPayment]] = relationship(
+        back_populates="lease", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class RentalPayment(Base):
+    """Rent actually received for one month of a lease (one row per month)."""
+
+    __tablename__ = "rental_payments"
+    __table_args__ = (UniqueConstraint("lease_id", "period", name="uq_rental_payment_period"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lease_id: Mapped[int] = mapped_column(
+        ForeignKey("rental_leases.id", ondelete="CASCADE"), index=True
+    )
+    period: Mapped[str] = mapped_column(String(7), index=True)  # YYYY-MM
+    amount_received: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    received_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    lease: Mapped[RentalLease] = relationship(back_populates="payments")
+    attachments: Mapped[list[RentalPaymentAttachment]] = relationship(
+        back_populates="payment", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class RentalPaymentAttachment(Base):
+    """Document of a received rent (receipt, quittance, bank proof)."""
+
+    __tablename__ = "rental_payment_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    payment_id: Mapped[int] = mapped_column(
+        ForeignKey("rental_payments.id", ondelete="CASCADE"), index=True
+    )
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(512), unique=True)
+    content_type: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    payment: Mapped[RentalPayment] = relationship(back_populates="attachments")
+
+
+class RentalCharge(Base):
+    """A periodic owner charge of a property (condo fees, insurance, tax...)."""
+
+    __tablename__ = "rental_charges"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("real_estate_assets.id", ondelete="CASCADE"), index=True
+    )
+    kind: Mapped[str] = mapped_column(String(32), default="condo_fees")
+    label: Mapped[str] = mapped_column(String(120))
+    provider: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    frequency: Mapped[str] = mapped_column(String(16), default="quarterly")
+    start_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    statement_expected: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="1"
+    )
+    recurring_series_id: Mapped[int | None] = mapped_column(
+        ForeignKey("recurring_series.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    asset: Mapped[RealEstateAsset] = relationship()
+    recurring_series: Mapped[RecurringSeries | None] = relationship()
+    statements: Mapped[list[RentalChargeStatement]] = relationship(
+        back_populates="charge", passive_deletes=True
+    )
+
+
+class RentalChargeStatement(Base):
+    """A charge statement (decompte) covering one period of a property charge."""
+
+    __tablename__ = "rental_charge_statements"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("real_estate_assets.id", ondelete="CASCADE"), index=True
+    )
+    charge_id: Mapped[int | None] = mapped_column(
+        ForeignKey("rental_charges.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    period: Mapped[str] = mapped_column(String(7), index=True)  # first month, YYYY-MM
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    recoverable_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    charge: Mapped[RentalCharge | None] = relationship(back_populates="statements")
+    attachments: Mapped[list[RentalChargeStatementAttachment]] = relationship(
+        back_populates="statement", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class RentalChargeStatementAttachment(Base):
+    __tablename__ = "rental_charge_statement_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    statement_id: Mapped[int] = mapped_column(
+        ForeignKey("rental_charge_statements.id", ondelete="CASCADE"), index=True
+    )
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(512), unique=True)
+    content_type: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    statement: Mapped[RentalChargeStatement] = relationship(back_populates="attachments")
+
+
+class RentalExpense(Base):
+    """An exceptional, one-off owner expense (works, repairs, fees...)."""
+
+    __tablename__ = "rental_expenses"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    asset_id: Mapped[int] = mapped_column(
+        ForeignKey("real_estate_assets.id", ondelete="CASCADE"), index=True
+    )
+    spent_on: Mapped[date] = mapped_column(Date, index=True)
+    kind: Mapped[str] = mapped_column(String(32), default="works")
+    label: Mapped[str] = mapped_column(String(200))
+    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    document_ignored: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="0"
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    attachments: Mapped[list[RentalExpenseAttachment]] = relationship(
+        back_populates="expense", cascade="all, delete-orphan", passive_deletes=True
+    )
+
+
+class RentalExpenseAttachment(Base):
+    """Invoice or proof of an exceptional expense."""
+
+    __tablename__ = "rental_expense_attachments"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    expense_id: Mapped[int] = mapped_column(
+        ForeignKey("rental_expenses.id", ondelete="CASCADE"), index=True
+    )
+    original_name: Mapped[str] = mapped_column(String(255))
+    stored_path: Mapped[str] = mapped_column(String(512), unique=True)
+    content_type: Mapped[str | None] = mapped_column(String(160), nullable=True)
+    size: Mapped[int] = mapped_column(Integer)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+    expense: Mapped[RentalExpense] = relationship(back_populates="attachments")

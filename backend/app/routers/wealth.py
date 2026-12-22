@@ -82,6 +82,7 @@ from ..schemas import (
     RealEstateRead,
     RealEstateUpdate,
 )
+from .rental import rental_attachment_paths_for_asset
 
 router = APIRouter(tags=["wealth"])
 
@@ -1323,10 +1324,14 @@ async def delete_real_estate(
             select(RealEstateAttachment).where(RealEstateAttachment.asset_id == asset_id)
         )
     ).scalars().all()
+    # Rental rows are removed by the database cascade; their files must go too.
+    rental_paths = await rental_attachment_paths_for_asset(session, asset_id)
     for attachment in attachments:
         remove_attachment(attachment.stored_path)
     await session.delete(asset)
     await session.commit()
+    for stored_path in rental_paths:
+        remove_attachment(stored_path)
 
 
 @router.post("/real-estate/{asset_id}/icon", status_code=201)

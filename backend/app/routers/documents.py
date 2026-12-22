@@ -25,6 +25,14 @@ from ..models import (
     RealEstateAttachment,
     RecurringSeries,
     RecurringSeriesAttachment,
+    RentalCharge,
+    RentalChargeStatement,
+    RentalChargeStatementAttachment,
+    RentalExpense,
+    RentalExpenseAttachment,
+    RentalLease,
+    RentalPayment,
+    RentalPaymentAttachment,
     WorkContract,
     WorkContractAttachment,
 )
@@ -47,6 +55,18 @@ KIND_LABELS: dict[DocumentKind, str] = {
     "real_estate": "Biens immobiliers",
     "work_contract": "Contrats de travail",
     "payslip": "Fiches de paie",
+    "rental_payment": "Quittances de loyer",
+    "rental_statement": "Décomptes de charges",
+    "rental_expense": "Factures de frais locatifs",
+}
+
+RENTAL_EXPENSE_LABELS = {
+    "works": "Travaux",
+    "repair": "Réparation",
+    "furniture": "Mobilier / équipement",
+    "fees": "Honoraires / frais",
+    "tax": "Impôt ou taxe",
+    "other": "Autre frais",
 }
 
 DOCUMENT_RESOURCE_MODELS = {
@@ -56,6 +76,9 @@ DOCUMENT_RESOURCE_MODELS = {
     "real_estate": (RealEstateAsset, RealEstateAttachment.asset_id),
     "work_contract": (WorkContract, WorkContractAttachment.contract_id),
     "payslip": (PaySlip, PaySlipAttachment.payslip_id),
+    "rental_payment": (RentalPayment, RentalPaymentAttachment.payment_id),
+    "rental_statement": (RentalChargeStatement, RentalChargeStatementAttachment.statement_id),
+    "rental_expense": (RentalExpense, RentalExpenseAttachment.expense_id),
 }
 
 
@@ -65,6 +88,13 @@ async def _visible_resource_ids(
     account_ids = set(
         await session.scalars(
             select(AccountOwner.account_id).where(AccountOwner.member_id == profile_id)
+        )
+    )
+    asset_ids = set(
+        await session.scalars(
+            select(RealEstateAssetOwner.asset_id).where(
+                RealEstateAssetOwner.member_id == profile_id
+            )
         )
     )
     return {
@@ -104,7 +134,34 @@ async def _visible_resource_ids(
                 select(PaySlip.id).where(PaySlip.profile_id == profile_id)
             )
         ),
+        "rental_payment": set(
+            await session.scalars(
+                select(RentalPayment.id)
+                .join(RentalLease, RentalLease.id == RentalPayment.lease_id)
+                .where(RentalLease.asset_id.in_(asset_ids))
+            )
+        ),
+        "rental_statement": set(
+            await session.scalars(
+                select(RentalChargeStatement.id).where(
+                    RentalChargeStatement.asset_id.in_(asset_ids)
+                )
+            )
+        ),
+        "rental_expense": set(
+            await session.scalars(
+                select(RentalExpense.id).where(RentalExpense.asset_id.in_(asset_ids))
+            )
+        ),
     }
+
+
+def _statement_label(statement: RentalChargeStatement, charge_label: str | None) -> str:
+    return f"Décompte {charge_label or 'de charges'} · {statement.period}"
+
+
+def _expense_context(expense: RentalExpense, asset: RealEstateAsset) -> str:
+    return f"{asset.name} · {RENTAL_EXPENSE_LABELS.get(expense.kind, 'Frais')}"
 
 
 @router.post(
@@ -359,6 +416,158 @@ async def document_center(
                     f"/api/work/payslips/{payslip.id}/attachments/"
                     f"{attachment.id}/download"
                 ),
+            )
+        )
+
+    payment_rows = (
+        await session.execute(
+            select(RentalPayment, RentalLease, RealEstateAsset)
+            .join(RentalLease, RentalLease.id == RentalPayment.lease_id)
+            .join(RealEstateAsset, RealEstateAsset.id == RentalLease.asset_id)
+            .order_by(RentalPayment.period.desc(), RentalPayment.id.desc())
+        )
+    ).all()
+    payment_by_id = {row[0].id: row for row in payment_rows}
+    for attachment in (await session.scalars(select(RentalPaymentAttachment))).all():
+        if attachment.payment_id not in visible_ids["rental_payment"]:
+            continue
+        payment, lease, asset = payment_by_id[attachment.payment_id]
+        covered_keys.add(("rental_payment", payment.id))
+        documents.append(
+            DocumentRead(
+                id=attachment.id,
+                kind="rental_payment",
+                resource_id=payment.id,
+                account_id=None,
+                resource_label=f"Loyer {payment.period}",
+                resource_context=f"{asset.name} · {lease.tenant_name}",
+                reference=payment.period,
+                original_name=attachment.original_name,
+                content_type=attachment.content_type,
+                size=attachment.size,
+                created_at=attachment.created_at,
+                download_url=(
+                    f"/api/rental/payments/{payment.id}/attachments/"
+                    f"{attachment.id}/download"
+                ),
+            )
+        )
+    for payment, lease, asset in payment_rows:
+        if payment.id not in visible_ids["rental_payment"]:
+            continue
+        if payment.document_ignored:
+            ignored_keys.add(("rental_payment", payment.id))
+        resources.append(
+            DocumentResourceRead(
+                kind="rental_payment",
+                resource_id=payment.id,
+                account_id=None,
+                label=f"Loyer {payment.period}",
+                context=f"{asset.name} · {lease.tenant_name}",
+                reference=payment.period,
+                can_upload=True,
+            )
+        )
+
+    statement_rows = (
+        await session.execute(
+            select(RentalChargeStatement, RealEstateAsset, RentalCharge.label)
+            .join(RealEstateAsset, RealEstateAsset.id == RentalChargeStatement.asset_id)
+            .outerjoin(RentalCharge, RentalCharge.id == RentalChargeStatement.charge_id)
+            .order_by(RentalChargeStatement.period.desc(), RentalChargeStatement.id.desc())
+        )
+    ).all()
+    statement_attachments = (
+        await session.scalars(select(RentalChargeStatementAttachment))
+    ).all()
+    statement_by_id = {row[0].id: row for row in statement_rows}
+    for attachment in statement_attachments:
+        if attachment.statement_id not in visible_ids["rental_statement"]:
+            continue
+        statement, asset, charge_label = statement_by_id[attachment.statement_id]
+        covered_keys.add(("rental_statement", statement.id))
+        documents.append(
+            DocumentRead(
+                id=attachment.id,
+                kind="rental_statement",
+                resource_id=statement.id,
+                account_id=None,
+                resource_label=_statement_label(statement, charge_label),
+                resource_context=asset.name,
+                reference=statement.period,
+                original_name=attachment.original_name,
+                content_type=attachment.content_type,
+                size=attachment.size,
+                created_at=attachment.created_at,
+                download_url=(
+                    f"/api/rental/statements/{statement.id}/attachments/"
+                    f"{attachment.id}/download"
+                ),
+            )
+        )
+    for statement, asset, charge_label in statement_rows:
+        if statement.id not in visible_ids["rental_statement"]:
+            continue
+        if statement.document_ignored:
+            ignored_keys.add(("rental_statement", statement.id))
+        resources.append(
+            DocumentResourceRead(
+                kind="rental_statement",
+                resource_id=statement.id,
+                account_id=None,
+                label=_statement_label(statement, charge_label),
+                context=asset.name,
+                reference=statement.period,
+                can_upload=True,
+            )
+        )
+
+    expense_rows = (
+        await session.execute(
+            select(RentalExpense, RealEstateAsset)
+            .join(RealEstateAsset, RealEstateAsset.id == RentalExpense.asset_id)
+            .order_by(RentalExpense.spent_on.desc(), RentalExpense.id.desc())
+        )
+    ).all()
+    expense_by_id = {expense.id: (expense, asset) for expense, asset in expense_rows}
+    for attachment in (await session.scalars(select(RentalExpenseAttachment))).all():
+        if attachment.expense_id not in visible_ids["rental_expense"]:
+            continue
+        expense, asset = expense_by_id[attachment.expense_id]
+        covered_keys.add(("rental_expense", expense.id))
+        documents.append(
+            DocumentRead(
+                id=attachment.id,
+                kind="rental_expense",
+                resource_id=expense.id,
+                account_id=None,
+                resource_label=expense.label,
+                resource_context=_expense_context(expense, asset),
+                reference=expense.spent_on.isoformat(),
+                original_name=attachment.original_name,
+                content_type=attachment.content_type,
+                size=attachment.size,
+                created_at=attachment.created_at,
+                download_url=(
+                    f"/api/rental/expenses/{expense.id}/attachments/"
+                    f"{attachment.id}/download"
+                ),
+            )
+        )
+    for expense, asset in expense_rows:
+        if expense.id not in visible_ids["rental_expense"]:
+            continue
+        if expense.document_ignored:
+            ignored_keys.add(("rental_expense", expense.id))
+        resources.append(
+            DocumentResourceRead(
+                kind="rental_expense",
+                resource_id=expense.id,
+                account_id=None,
+                label=expense.label,
+                context=_expense_context(expense, asset),
+                reference=expense.spent_on.isoformat(),
+                can_upload=True,
             )
         )
 

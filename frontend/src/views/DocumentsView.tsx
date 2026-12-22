@@ -52,6 +52,9 @@ const kindMeta: Record<DocumentKind, {
   real_estate: { label: 'Biens immobiliers', singular: 'Bien immobilier', icon: 'home' },
   work_contract: { label: 'Contrats de travail', singular: 'Contrat de travail', icon: 'briefcase' },
   payslip: { label: 'Fiches de paie', singular: 'Fiche de paie', icon: 'receipt' },
+  rental_payment: { label: 'Quittances de loyer', singular: 'Quittance', icon: 'home' },
+  rental_statement: { label: 'Décomptes de charges', singular: 'Décompte de charges', icon: 'recurring' },
+  rental_expense: { label: 'Factures de frais locatifs', singular: 'Facture', icon: 'edit' },
 }
 
 export function DocumentsView({
@@ -124,7 +127,7 @@ function DocumentsOverview({
             <h2>Vos justificatifs, reliés à vos finances</h2>
             <p>
               Retrouvez les pièces jointes de vos relevés, revenus, contrats de travail,
-              fiches de paie, dettes et biens sans dupliquer les fichiers.
+              fiches de paie, dettes, biens et locations sans dupliquer les fichiers.
             </p>
           </div>
         </div>
@@ -286,7 +289,9 @@ function DocumentsLibrary({
                   <a className="secondary-button small-button" href={document.download_url}>
                     Télécharger
                   </a>
-                  {(document.kind === 'work_contract' || document.kind === 'payslip') && (
+                  {(document.kind === 'work_contract'
+                    || document.kind === 'payslip'
+                    || document.kind.startsWith('rental_')) && (
                     <button
                       className="secondary-button small-button"
                       type="button"
@@ -577,12 +582,18 @@ function resourceOwner(
       return { kind: 'work-contract', contractId: resource.resource_id }
     case 'payslip':
       return { kind: 'payslip', payslipId: resource.resource_id }
+    case 'rental_payment':
+      return { kind: 'rental-payment', paymentId: resource.resource_id }
+    case 'rental_statement':
+      return { kind: 'rental-statement', statementId: resource.resource_id }
+    case 'rental_expense':
+      return { kind: 'rental-expense', expenseId: resource.resource_id }
   }
 }
 
 function formatReference(kind: DocumentKind, reference: string | null): string {
   if (!reference) return 'Sans date'
-  return kind === 'snapshot' || kind === 'payslip'
+  return kind === 'snapshot' || kind === 'payslip' || kind === 'rental_payment' || kind === 'rental_statement'
     ? formatMonth(reference)
     : formatDate(reference)
 }

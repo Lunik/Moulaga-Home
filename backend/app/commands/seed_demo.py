@@ -64,6 +64,14 @@ from ..models import (
     RealEstateDebtLink,
     RecurringSeries,
     RecurringSeriesAttachment,
+    RentalCharge,
+    RentalChargeStatement,
+    RentalChargeStatementAttachment,
+    RentalExpense,
+    RentalExpenseAttachment,
+    RentalLease,
+    RentalPayment,
+    RentalPaymentAttachment,
     WorkContract,
     WorkContractAttachment,
 )
@@ -100,6 +108,12 @@ class SeedResult:
     contract_attachments: int
     payslips: int
     payslip_attachments: int
+    rental_leases: int = 0
+    rental_payments: int = 0
+    rental_charges: int = 0
+    rental_statements: int = 0
+    rental_expenses: int = 0
+    rental_attachments: int = 0
 
 
 def _guard_data_dir() -> None:
@@ -145,6 +159,9 @@ async def _remove_attachment_files(session: AsyncSession) -> None:
         RealEstateAttachment,
         WorkContractAttachment,
         PaySlipAttachment,
+        RentalPaymentAttachment,
+        RentalChargeStatementAttachment,
+        RentalExpenseAttachment,
     ):
         stored_paths = (await session.scalars(select(model.stored_path))).all()
         for stored_path in stored_paths:
@@ -1224,6 +1241,14 @@ async def _seed(
             )
         )
 
+    rental_counts = await _seed_rental(
+        session,
+        created_attachment_paths,
+        owner=alice,
+        account=checking,
+        anchor=anchor,
+    )
+
     total_categories = await session.scalar(select(func.count()).select_from(Category))
     total_recurring = await session.scalar(select(func.count()).select_from(RecurringSeries))
 
@@ -1507,7 +1532,7 @@ async def _seed(
         categories=int(total_categories or 0),
         recurring=int(total_recurring or 0),
         debts=4,
-        real_estate_assets=2,
+        real_estate_assets=4,
         holdings=7,
         holding_operations=12,
         contributions=contribution_count,
@@ -1523,7 +1548,301 @@ async def _seed(
         contract_attachments=1,
         payslips=len(payslips),
         payslip_attachments=1,
+        **rental_counts,
     )
+
+
+async def _seed_rental(
+    session: AsyncSession,
+    created_attachment_paths: list[str],
+    *,
+    owner: object,
+    account: Account,
+    anchor: date,
+) -> dict[str, int]:
+    """Synthetic rental property covering every state of the rental module."""
+    studio = RealEstateAsset(
+        name="Studio locatif demo",
+        property_type="rental",
+        address="Adresse entièrement fictive, 69000 Lyon",
+        acquired_on=add_month(anchor, -36),
+        purchase_price=money("150000.00"),
+        current_value=money("162000.00"),
+        ownership_share=Decimal("100.00"),
+    )
+    session.add(studio)
+    await session.flush()
+    await _link_resource_owners(
+        session,
+        studio,
+        (owner,),
+        ("RealEstateAssetOwner", "RealEstateOwner", "RealEstateProfile"),
+    )
+
+    rent_income = RecurringSeries(
+        label="Loyer · Studio locatif demo · Locataire actuel demo",
+        account_id=account.id,
+        category_id=None,
+        frequency="monthly",
+        next_due=add_month(anchor, 1).replace(day=5),
+        amount=money("650.00"),
+        amount_type="fixed",
+        status="active",
+        recurring_type="rental_income",
+    )
+    previous_rent_income = RecurringSeries(
+        label="Loyer · Studio locatif demo · Ancien locataire demo",
+        account_id=account.id,
+        category_id=None,
+        frequency="monthly",
+        next_due=add_month(anchor, -14).replace(day=5),
+        amount=money("600.00"),
+        amount_type="fixed",
+        status="ended",
+        recurring_type="rental_income",
+    )
+    quarter_anchor = anchor.replace(month=((anchor.month - 1) // 3) * 3 + 1)
+    condo_start = add_month(quarter_anchor, -24)
+    condo_series = RecurringSeries(
+        label="Charges de copropriété · Studio locatif demo",
+        account_id=account.id,
+        category_id=None,
+        frequency="quarterly",
+        next_due=add_month(quarter_anchor, 3),
+        amount=money("-360.00"),
+        amount_type="fixed",
+        status="active",
+        recurring_type="rental_charge",
+    )
+    insurance_series = RecurringSeries(
+        label="Assurance PNO · Studio locatif demo",
+        account_id=account.id,
+        category_id=None,
+        frequency="yearly",
+        next_due=add_month(anchor, 4),
+        amount=money("-150.00"),
+        amount_type="fixed",
+        status="active",
+        recurring_type="home_insurance",
+    )
+    session.add_all([rent_income, previous_rent_income, condo_series, insurance_series])
+    await session.flush()
+
+    previous_lease = RentalLease(
+        asset_id=studio.id,
+        tenant_name="Ancien locataire demo",
+        start_date=add_month(anchor, -30),
+        end_date=add_month(anchor, -14) - timedelta(days=1),
+        rent_amount=money("560.00"),
+        charges_amount=money("40.00"),
+        deposit_amount=money("560.00"),
+        payment_day=5,
+        furnished=False,
+        recurring_series_id=previous_rent_income.id,
+        notes="Bail terminé : consultable pour l'historique",
+    )
+    current_lease = RentalLease(
+        asset_id=studio.id,
+        tenant_name="Locataire actuel demo",
+        start_date=add_month(anchor, -12),
+        rent_amount=money("600.00"),
+        charges_amount=money("50.00"),
+        deposit_amount=money("600.00"),
+        payment_day=5,
+        furnished=True,
+        recurring_series_id=rent_income.id,
+        notes="Bail meublé synthétique",
+    )
+    session.add_all([previous_lease, current_lease])
+    await session.flush()
+
+    payments: list[RentalPayment] = []
+    for offset in range(30, 14, -1):
+        month = add_month(anchor, -offset)
+        payments.append(
+            RentalPayment(
+                lease_id=previous_lease.id,
+                period=f"{month.year:04d}-{month.month:02d}",
+                amount_received=money("600.00"),
+                received_on=month.replace(day=5),
+            )
+        )
+    # Paid months, then a partial month and an unpaid month before the current one.
+    for offset in range(12, 0, -1):
+        if offset == 1:
+            continue
+        month = add_month(anchor, -offset)
+        partial = offset == 2
+        payments.append(
+            RentalPayment(
+                lease_id=current_lease.id,
+                period=f"{month.year:04d}-{month.month:02d}",
+                amount_received=money("300.00" if partial else "650.00"),
+                received_on=month.replace(day=8 if partial else 5),
+                notes="Paiement partiel, solde attendu" if partial else None,
+            )
+        )
+    session.add_all(payments)
+    await session.flush()
+
+    condo = RentalCharge(
+        asset_id=studio.id,
+        kind="condo_fees",
+        label="Charges de copropriété",
+        provider="Syndic fictif demo",
+        amount=money("360.00"),
+        frequency="quarterly",
+        start_date=condo_start,
+        statement_expected=True,
+        recurring_series_id=condo_series.id,
+    )
+    insurance = RentalCharge(
+        asset_id=studio.id,
+        kind="insurance",
+        label="Assurance PNO",
+        provider="Assureur fictif demo",
+        amount=money("150.00"),
+        frequency="yearly",
+        start_date=add_month(anchor, -32),
+        statement_expected=False,
+        recurring_series_id=insurance_series.id,
+    )
+    property_tax = RentalCharge(
+        asset_id=studio.id,
+        kind="property_tax",
+        label="Taxe foncière",
+        amount=money("820.00"),
+        frequency="yearly",
+        start_date=add_month(anchor, -27).replace(day=15),
+        statement_expected=False,
+        notes="Non liée au budget pour illustrer une charge hors récurrent",
+    )
+    session.add_all([condo, insurance, property_tax])
+    await session.flush()
+
+    # Every completed quarter has a statement except the most recent one.
+    statements: list[RentalChargeStatement] = []
+    for index in range(8, 1, -1):
+        quarter = add_month(quarter_anchor, -3 * index)
+        statements.append(
+            RentalChargeStatement(
+                asset_id=studio.id,
+                charge_id=condo.id,
+                period=f"{quarter.year:04d}-{quarter.month:02d}",
+                amount=money("342.00" if index % 2 else "371.50"),
+                recoverable_amount=money("210.00"),
+                notes="Décompte trimestriel synthétique",
+            )
+        )
+    session.add_all(statements)
+
+    expenses = [
+        RentalExpense(
+            asset_id=studio.id,
+            spent_on=add_month(anchor, -3).replace(day=12),
+            kind="repair",
+            label="Remplacement du chauffe-eau",
+            amount=money("480.00"),
+        ),
+        RentalExpense(
+            asset_id=studio.id,
+            spent_on=add_month(anchor, -14).replace(day=20),
+            kind="works",
+            label="Rafraîchissement entre deux locataires",
+            amount=money("2350.00"),
+            notes="Peinture et sols",
+        ),
+    ]
+    session.add_all(expenses)
+    await session.flush()
+
+    # Documents live on received rents, charge statements and expenses.
+    attachments = [
+        (RentalPaymentAttachment, "payment_id", payments[-2].id, "quittance-loyer-demo.txt"),
+        (
+            RentalChargeStatementAttachment,
+            "statement_id",
+            statements[-1].id,
+            "decompte-charges-demo.txt",
+        ),
+        (RentalExpenseAttachment, "expense_id", expenses[0].id, "facture-chauffe-eau-demo.txt"),
+    ]
+    for model, owner_field, owner_id, filename in attachments:
+        original_name, stored_path, size = await _store_demo_file(
+            filename,
+            b"Moulaga QA - document locatif entierement synthetique.\n",
+        )
+        created_attachment_paths.append(stored_path)
+        session.add(
+            model(
+                original_name=original_name,
+                stored_path=stored_path,
+                content_type="text/plain",
+                size=size,
+                **{owner_field: owner_id},
+            )
+        )
+    await session.flush()
+
+    # A second rented property shows how every rental view is split per property.
+    parking = RealEstateAsset(
+        name="Parking locatif demo",
+        property_type="rental",
+        address="Adresse entièrement fictive, 69000 Lyon",
+        acquired_on=add_month(anchor, -10),
+        purchase_price=money("18000.00"),
+        current_value=money("19000.00"),
+        ownership_share=Decimal("100.00"),
+    )
+    session.add(parking)
+    await session.flush()
+    await _link_resource_owners(
+        session,
+        parking,
+        (owner,),
+        ("RealEstateAssetOwner", "RealEstateOwner", "RealEstateProfile"),
+    )
+    parking_lease = RentalLease(
+        asset_id=parking.id,
+        tenant_name="Locataire parking demo",
+        start_date=add_month(anchor, -6),
+        rent_amount=money("85.00"),
+        charges_amount=money("0.00"),
+        deposit_amount=money("85.00"),
+        payment_day=1,
+    )
+    session.add(parking_lease)
+    await session.flush()
+    parking_payments = [
+        RentalPayment(
+            lease_id=parking_lease.id,
+            period=f"{month.year:04d}-{month.month:02d}",
+            amount_received=money("85.00"),
+            received_on=month,
+        )
+        for month in (add_month(anchor, -offset) for offset in range(6, 0, -1))
+    ]
+    session.add_all(parking_payments)
+    session.add(
+        RentalCharge(
+            asset_id=parking.id,
+            kind="property_tax",
+            label="Taxe foncière",
+            amount=money("95.00"),
+            frequency="yearly",
+            start_date=add_month(anchor, -2).replace(day=15),
+            statement_expected=False,
+        )
+    )
+    await session.flush()
+    return {
+        "rental_leases": 3,
+        "rental_payments": len(payments) + len(parking_payments),
+        "rental_charges": 4,
+        "rental_statements": len(statements),
+        "rental_expenses": len(expenses),
+        "rental_attachments": len(attachments),
+    }
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -1570,7 +1889,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         f" {result.contracts} contrat(s), "
         f"{result.contract_attachments} contrat(s) joint(s), "
         f"{result.payslips} fiche(s) de paie, "
-        f"{result.payslip_attachments} bulletin(s) joint(s)."
+        f"{result.payslip_attachments} bulletin(s) joint(s). "
+        f"{result.rental_leases} bail(baux), {result.rental_payments} loyer(s) encaisse(s), "
+        f"{result.rental_charges} charge(s) locative(s), "
+        f"{result.rental_statements} decompte(s), "
+        f"{result.rental_expenses} frais exceptionnel(s), "
+        f"{result.rental_attachments} piece(s) jointe(s) locative(s)."
     )
     return 0
 

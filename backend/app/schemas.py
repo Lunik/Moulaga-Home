@@ -403,7 +403,7 @@ _FREQ = "^(weekly|monthly|quarterly|yearly)$"
 _RECURRING_TYPE = (
     "^(uncategorized|subscription|rent|energy|telecom|auto_insurance|"
     "home_insurance|health_insurance|credit_insurance|loan_payment|tax|"
-    "salary|transfer|other)$"
+    "salary|rental_income|rental_charge|transfer|other)$"
 )
 
 
@@ -729,6 +729,9 @@ DocumentKind = Literal[
     "real_estate",
     "work_contract",
     "payslip",
+    "rental_payment",
+    "rental_statement",
+    "rental_expense",
 ]
 
 
@@ -1518,3 +1521,259 @@ class GoalContributionRead(BaseModel):
 
 
 HierarchicalSpendingNode.model_rebuild()
+
+
+# --------------------------------------------------------------------------- #
+# Rental management
+# --------------------------------------------------------------------------- #
+_PERIOD = r"^\d{4}-(0[1-9]|1[0-2])$"
+_RENTAL_FREQUENCY = "^(monthly|quarterly|yearly)$"
+_RENTAL_CHARGE_KIND = "^(condo_fees|insurance|property_tax|management|utilities|other)$"
+_RENTAL_EXPENSE_KIND = "^(works|repair|furniture|fees|tax|other)$"
+_NON_NEGATIVE_MONEY = {**_MONEY, "ge": 0}
+
+
+class RentalAttachmentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    original_name: str
+    content_type: str | None
+    size: int
+    created_at: datetime
+
+
+class _RentalLeaseFields(BaseModel):
+    tenant_name: str = Field(min_length=1, max_length=120)
+    start_date: date
+    end_date: date | None = None
+    rent_amount: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    charges_amount: Decimal = Field(default=Decimal("0.00"), **_NON_NEGATIVE_MONEY)
+    deposit_amount: Decimal = Field(default=Decimal("0.00"), **_NON_NEGATIVE_MONEY)
+    payment_day: int = Field(default=1, ge=1, le=31)
+    furnished: bool = False
+    recurring_series_id: int | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalLeaseCreate(_RentalLeaseFields):
+    asset_id: int
+    # Creates a monthly income series in Budget on this account when no series is linked.
+    recurring_account_id: int | None = None
+
+    @model_validator(mode="after")
+    def _check_dates(self) -> RentalLeaseCreate:
+        if self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("La fin du bail doit suivre son debut")
+        if self.recurring_series_id is not None and self.recurring_account_id is not None:
+            raise ValueError("Choisissez une serie existante ou un compte, pas les deux")
+        return self
+
+
+class RentalLeaseUpdate(BaseModel):
+    tenant_name: str | None = Field(default=None, min_length=1, max_length=120)
+    start_date: date | None = None
+    end_date: date | None = None
+    rent_amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    charges_amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    deposit_amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    payment_day: int | None = Field(default=None, ge=1, le=31)
+    furnished: bool | None = None
+    recurring_series_id: int | None = None
+    recurring_account_id: int | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalLeaseRead(_RentalLeaseFields):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    asset_id: int
+    asset_name: str
+    active: bool
+    monthly_total: Decimal
+
+
+class RentalPaymentUpsert(BaseModel):
+    period: str = Field(pattern=_PERIOD)
+    amount_received: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    received_on: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalPaymentRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    lease_id: int
+    period: str
+    amount_received: Decimal
+    received_on: date | None
+    notes: str | None
+
+
+class RentalRentPeriod(BaseModel):
+    """Expected rent for one month of a lease and what was received."""
+
+    lease_id: int
+    period: str
+    due_date: date
+    amount_due: Decimal
+    amount_received: Decimal
+    received_on: date | None
+    payment_id: int | None
+    notes: str | None
+    status: Literal["paid", "partial", "unpaid", "upcoming"]
+    attachment_count: int = 0
+
+
+class _RentalChargeFields(BaseModel):
+    kind: str = Field(default="condo_fees", pattern=_RENTAL_CHARGE_KIND)
+    label: str = Field(min_length=1, max_length=120)
+    provider: str | None = Field(default=None, max_length=120)
+    amount: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    frequency: str = Field(default="quarterly", pattern=_RENTAL_FREQUENCY)
+    start_date: date
+    end_date: date | None = None
+    statement_expected: bool = True
+    recurring_series_id: int | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalChargeCreate(_RentalChargeFields):
+    asset_id: int
+    # Creates a matching expense series in Budget on this account when no series is linked.
+    recurring_account_id: int | None = None
+
+    @model_validator(mode="after")
+    def _check_dates(self) -> RentalChargeCreate:
+        if self.end_date is not None and self.end_date < self.start_date:
+            raise ValueError("La fin de la charge doit suivre son debut")
+        if self.recurring_series_id is not None and self.recurring_account_id is not None:
+            raise ValueError("Choisissez une serie existante ou un compte, pas les deux")
+        return self
+
+
+class RentalChargeUpdate(BaseModel):
+    kind: str | None = Field(default=None, pattern=_RENTAL_CHARGE_KIND)
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    provider: str | None = Field(default=None, max_length=120)
+    amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    frequency: str | None = Field(default=None, pattern=_RENTAL_FREQUENCY)
+    start_date: date | None = None
+    end_date: date | None = None
+    statement_expected: bool | None = None
+    recurring_series_id: int | None = None
+    recurring_account_id: int | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalChargeRead(_RentalChargeFields):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    asset_id: int
+    asset_name: str
+    active: bool
+    annual_amount: Decimal
+    missing_statement_periods: list[str] = Field(default_factory=list)
+
+
+class RentalChargeStatementCreate(BaseModel):
+    asset_id: int
+    charge_id: int | None = None
+    period: str = Field(pattern=_PERIOD)
+    amount: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    recoverable_amount: Decimal = Field(default=Decimal("0.00"), **_NON_NEGATIVE_MONEY)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalChargeStatementUpdate(BaseModel):
+    charge_id: int | None = None
+    period: str | None = Field(default=None, pattern=_PERIOD)
+    amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    recoverable_amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalChargeStatementRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    asset_id: int
+    charge_id: int | None
+    period: str
+    amount: Decimal
+    recoverable_amount: Decimal
+    notes: str | None
+    attachment_count: int = 0
+
+
+class RentalExpenseCreate(BaseModel):
+    asset_id: int
+    spent_on: date
+    kind: str = Field(default="works", pattern=_RENTAL_EXPENSE_KIND)
+    label: str = Field(min_length=1, max_length=200)
+    amount: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalExpenseUpdate(BaseModel):
+    spent_on: date | None = None
+    kind: str | None = Field(default=None, pattern=_RENTAL_EXPENSE_KIND)
+    label: str | None = Field(default=None, min_length=1, max_length=200)
+    amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class RentalExpenseRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    asset_id: int
+    spent_on: date
+    kind: str
+    label: str
+    amount: Decimal
+    notes: str | None
+    attachment_count: int = 0
+
+
+class RentalMonthPoint(BaseModel):
+    period: str
+    rent_due: Decimal
+    rent_received: Decimal
+    charges: Decimal
+    exceptional_expenses: Decimal
+    net: Decimal
+
+
+class RentalPropertySummary(BaseModel):
+    asset_id: int
+    asset_name: str
+    property_type: str
+    purchase_price: Decimal
+    active_lease_count: int
+    monthly_rent: Decimal
+    rent_due_to_date: Decimal
+    rent_received: Decimal
+    outstanding_rent: Decimal
+    charges: Decimal
+    exceptional_expenses: Decimal
+    net_income: Decimal
+    gross_yield: Decimal | None
+    net_yield: Decimal | None
+    occupancy_rate: Decimal
+    missing_statement_count: int
+
+
+class RentalSummary(BaseModel):
+    year: int
+    properties: list[RentalPropertySummary]
+    rent_due_to_date: Decimal
+    rent_received: Decimal
+    outstanding_rent: Decimal
+    charges: Decimal
+    exceptional_expenses: Decimal
+    net_income: Decimal
+    months: list[RentalMonthPoint]

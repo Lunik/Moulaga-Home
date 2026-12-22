@@ -596,6 +596,7 @@ async def _append_document_prompts(
         await document_center(profile=profile, session=session)
     ).resources_without_documents
     previous_period = add_month(today.replace(day=1), -1).strftime("%Y-%m")
+    recent_rental_cutoff = add_month(today.replace(day=1), -3).strftime("%Y-%m")
     active_recurring_ids = set(
         await session.scalars(
             select(RecurringSeries.id).where(RecurringSeries.status == "active")
@@ -632,6 +633,12 @@ async def _append_document_prompts(
         ):
             continue
         if resource.kind == "payslip" and resource.reference != previous_period:
+            continue
+        if (
+            resource.kind in {"rental_payment", "rental_statement", "rental_expense"}
+            and (resource.reference or "") < recent_rental_cutoff
+        ):
+            # Only recent receipts, statements and invoices deserve a reminder.
             continue
         context = resource.context
         if resource.reference:
