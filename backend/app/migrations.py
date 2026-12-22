@@ -36,7 +36,7 @@ from .models import Base
 logger = logging.getLogger("moulaga.migrations")
 
 MULTI_USER_SCHEMA_VERSION = 26
-SCHEMA_VERSION = 32
+SCHEMA_VERSION = 33
 OBSOLETE_TABLES = frozenset(
     {
         "categorization_rules",
@@ -60,6 +60,10 @@ EXPECTED_COLUMNS: dict[str, dict[str, str]] = {
     },
     "rental_payments": {
         "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",
+    },
+    "rental_charges": {
+        "fee_rate": "NUMERIC(5, 2)",
+        "fee_vat_rate": "NUMERIC(5, 2)",
     },
     "rental_charge_statements": {
         "document_ignored": "BOOLEAN DEFAULT 0 NOT NULL",

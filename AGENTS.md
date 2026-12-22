@@ -73,6 +73,14 @@ Le dashboard doit montrer :
 - Les loyers encaisses sont un releve mensuel par bail (un enregistrement par mois), pas un
   registre d'operations. Les charges du bien sont trimestrielles par defaut ; un decompte saisi
   remplace le montant configure de sa periode dans le revenu net.
+- Les honoraires de gestion sont une charge du bien de type `management` (societe dans `provider`,
+  affichee aussi dans Baux et loyers ; ne pas les dupliquer sur le bail. Ils sont soit un montant
+  fixe TTC par echeance, soit un taux HT (`fee_rate`) + TVA (`fee_vat_rate`), toujours mensuel : le
+  revenu net l'applique aux loyers et provisions encaisses du mois, le prevu et la serie budgetaire
+  au total des baux en cours. HT et TVA sont arrondis separement, un decompte saisi reste prioritaire.
+- Un loyer echu sans encaissement saisi est « a renseigner » ; il n'est affiche « impaye » que si un
+  encaissement de 0 est enregistre. L'API renvoie `unpaid` dans les deux cas.
+  Les loyers encaisses se saisissent avant deduction de ces honoraires.
 - Les pieces jointes locatives sont portees par les loyers encaisses, les decomptes de charges et
   les frais exceptionnels, jamais par le bail. Dans Documents, chaque loyer encaisse attend
   sa quittance : loyers, decomptes et frais sans piece sont signales a completer et ignorables ;

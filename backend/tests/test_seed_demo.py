@@ -63,7 +63,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.accounts == 11
     assert result.snapshots == 313
     assert result.categories == 12
-    assert result.recurring == 22
+    assert result.recurring == 23
     assert result.debts == 4
     assert result.real_estate_assets == 4
     assert result.holdings == 7
@@ -80,7 +80,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.payslip_attachments == 1
     assert result.rental_leases == 3
     assert result.rental_payments == 33
-    assert result.rental_charges == 4
+    assert result.rental_charges == 6
     assert result.rental_statements == 7
     assert result.rental_expenses == 2
     assert result.rental_attachments == 3
@@ -203,7 +203,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
         assert "/api/update-prompts" in paths
 
         recurring = client.get("/api/recurring").json()
-        assert len(recurring) == 18
+        assert len(recurring) == 19
         assert any(item["amount_type"] == "variable" for item in recurring)
         assert sum(item["recurring_type"] == "salary" for item in recurring) == 1
         assert len({item["account_id"] for item in recurring}) > 1
@@ -736,6 +736,15 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
             ).json():
                 statuses[rent["period"]] = rent["status"]
         assert {"paid", "partial", "unpaid"} <= set(statuses.values())
+        unpaid_payment_ids = [
+            rent["payment_id"]
+            for year in {today.year - 1, today.year}
+            for rent in client.get(f"/api/rental/leases/{current['id']}/rents?year={year}").json()
+            if rent["status"] == "unpaid"
+        ]
+        # One month left to fill in and one confirmed unpaid.
+        assert None in unpaid_payment_ids
+        assert any(payment_id is not None for payment_id in unpaid_payment_ids)
         receipts = [
             rent
             for year in {today.year - 1, today.year}
@@ -748,7 +757,18 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         ).json()
         assert receipt_files[0]["original_name"] == "quittance-loyer-demo.txt"
 
-        charges = {charge["label"]: charge for charge in client.get("/api/rental/charges").json()}
+        all_charges = client.get("/api/rental/charges").json()
+        charges = {
+            charge["label"]: charge
+            for charge in all_charges
+            if charge["asset_name"] == "Studio locatif demo"
+        }
+        fixed_fee = next(
+            charge
+            for charge in all_charges
+            if charge["kind"] == "management" and charge["asset_name"] == "Parking locatif demo"
+        )
+        assert (fixed_fee["amount"], fixed_fee["fee_rate"]) == ("6.50", None)
         condo = charges["Charges de copropriété"]
         assert condo["frequency"] == "quarterly"
         assert len(condo["missing_statement_periods"]) == 1
@@ -756,6 +776,11 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         insurance = charges["Assurance PNO"]
         assert recurring[insurance["recurring_series_id"]]["recurring_type"] == "home_insurance"
         assert charges["Taxe foncière"]["recurring_series_id"] is None
+        management = charges["Honoraires de gestion"]
+        assert management["kind"] == "management"
+        assert management["provider"] == "Agence de gestion fictive demo"
+        assert (management["amount"], management["fee_rate"]) == ("46.80", "6.00")
+        assert recurring[management["recurring_series_id"]]["amount"] == "-46.80"
 
         statements = client.get("/api/rental/statements").json()
         assert len(statements) == 7

@@ -726,6 +726,8 @@ export interface RentalCharge {
   label: string
   provider: string | null
   amount: Money
+  fee_rate: string | null
+  fee_vat_rate: string | null
   frequency: RentalFrequency
   start_date: string
   end_date: string | null

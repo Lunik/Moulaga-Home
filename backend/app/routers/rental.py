@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from calendar import monthrange
 from collections import defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterable
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -66,6 +66,7 @@ router = APIRouter(prefix="/rental", tags=["rental"])
 
 ZERO = Decimal("0.00")
 HUNDRED = Decimal("100")
+DEFAULT_VAT_RATE = Decimal("20.00")
 FREQUENCY_MONTHS = {"monthly": 1, "quarterly": 3, "yearly": 12}
 RENTAL_PROPERTY_TYPES = frozenset({"rental", "commercial"})
 MAX_MISSING_STATEMENTS = 24
@@ -138,8 +139,31 @@ def charge_periods(charge: RentalCharge, first: date, last: date) -> list[str]:
     return periods
 
 
-def charge_annual_amount(charge: RentalCharge) -> Decimal:
-    return money(Decimal(charge.amount) * (12 // FREQUENCY_MONTHS[charge.frequency]))
+def management_fee(charge: RentalCharge, rents: Decimal) -> Decimal:
+    """Fee including VAT on ``rents``; both parts are rounded like agency statements."""
+    before_tax = money(rents * Decimal(charge.fee_rate or 0) / HUNDRED)
+    return money(before_tax + money(before_tax * Decimal(charge.fee_vat_rate or 0) / HUNDRED))
+
+
+def expected_monthly_rents(leases: Iterable[RentalLease], today: date) -> Decimal:
+    """Rents and charges of the running leases, else of the ones about to start."""
+    remaining = [lease for lease in leases if lease.end_date is None or lease.end_date >= today]
+    running = [lease for lease in remaining if lease.start_date <= today]
+    return money(sum((lease_monthly_total(lease) for lease in running or remaining), ZERO))
+
+
+def charge_expected_amount(charge: RentalCharge, monthly_rents: Decimal) -> Decimal:
+    """Planned amount of one period: fixed, or a share of the expected rents."""
+    if charge.fee_rate is None:
+        return money(charge.amount)
+    return management_fee(charge, monthly_rents)
+
+
+def charge_annual_amount(charge: RentalCharge, monthly_rents: Decimal) -> Decimal:
+    return money(
+        charge_expected_amount(charge, monthly_rents)
+        * (12 // FREQUENCY_MONTHS[charge.frequency])
+    )
 
 
 def missing_statement_periods(
@@ -385,6 +409,7 @@ async def create_lease(
             session, lease, payload.recurring_account_id, profile.id
         )
         lease.recurring_series_id = series.id
+    await _sync_management_fees(session, lease.asset_id)
     await session.commit()
     await session.refresh(lease)
     return await _lease_response(session, lease)
@@ -428,6 +453,7 @@ async def update_lease(
                 and series.status == "active"
             ):
                 series.status = "ended"
+    await _sync_management_fees(session, lease.asset_id)
     await session.commit()
     await session.refresh(lease)
     return await _lease_response(session, lease)
@@ -447,7 +473,9 @@ async def delete_lease(
             .where(RentalPayment.lease_id == lease.id)
         )
     ).all()
+    asset_id = lease.asset_id
     await session.delete(lease)
+    await _sync_management_fees(session, asset_id)
     await session.commit()
     for path in paths:
         remove_attachment(path)
@@ -602,8 +630,72 @@ async def _statement_periods_by_charge(
     return covered
 
 
+async def _expected_rents_by_asset(
+    session: AsyncSession, asset_ids: Iterable[int]
+) -> dict[int, Decimal]:
+    by_asset: dict[int, list[RentalLease]] = defaultdict(list)
+    for lease in (
+        await session.scalars(select(RentalLease).where(RentalLease.asset_id.in_(asset_ids)))
+    ).all():
+        by_asset[lease.asset_id].append(lease)
+    today = local_today()
+    return {
+        asset_id: expected_monthly_rents(leases, today) for asset_id, leases in by_asset.items()
+    }
+
+
+async def _sync_management_fees(session: AsyncSession, asset_id: int) -> None:
+    """Realign rate-based fees and their budget series with the leases of a property."""
+    await session.flush()
+    charges = (
+        await session.scalars(
+            select(RentalCharge).where(
+                RentalCharge.asset_id == asset_id, RentalCharge.fee_rate.is_not(None)
+            )
+        )
+    ).all()
+    if not charges:
+        return
+    rents = (await _expected_rents_by_asset(session, [asset_id])).get(asset_id, ZERO)
+    for charge in charges:
+        charge.amount = charge_expected_amount(charge, rents)
+        if charge.recurring_series_id is None:
+            continue
+        series = await session.get(RecurringSeries, charge.recurring_series_id)
+        if (
+            series is not None
+            and series.status == "active"
+            and money(series.amount) != ZERO - charge.amount
+        ):
+            series.amount = ZERO - charge.amount
+            series.amount_updated_at = utc_now()
+
+
+async def _normalize_fee(session: AsyncSession, charge: RentalCharge) -> None:
+    """Validate the fixed or rate-based mode and compute the amount of the latter."""
+    if charge.fee_rate is None:
+        charge.fee_vat_rate = None
+        return
+    if charge.kind != "management":
+        raise HTTPException(
+            status_code=422, detail="Seuls les honoraires de gestion acceptent un taux"
+        )
+    if charge.frequency != "monthly":
+        raise HTTPException(
+            status_code=422, detail="Des honoraires en pourcentage sont mensuels"
+        )
+    if charge.fee_vat_rate is None:
+        charge.fee_vat_rate = DEFAULT_VAT_RATE
+    rents = await _expected_rents_by_asset(session, [charge.asset_id])
+    charge.amount = charge_expected_amount(charge, rents.get(charge.asset_id, ZERO))
+
+
 def _charge_read(
-    charge: RentalCharge, asset_name: str, covered: set[str], today: date
+    charge: RentalCharge,
+    asset_name: str,
+    covered: set[str],
+    today: date,
+    monthly_rents: Decimal,
 ) -> RentalChargeRead:
     return RentalChargeRead(
         id=charge.id,
@@ -612,7 +704,9 @@ def _charge_read(
         kind=charge.kind,
         label=charge.label,
         provider=charge.provider,
-        amount=money(charge.amount),
+        amount=charge_expected_amount(charge, monthly_rents),
+        fee_rate=charge.fee_rate,
+        fee_vat_rate=charge.fee_vat_rate,
         frequency=charge.frequency,
         start_date=charge.start_date,
         end_date=charge.end_date,
@@ -620,7 +714,7 @@ def _charge_read(
         recurring_series_id=charge.recurring_series_id,
         notes=charge.notes,
         active=charge_is_active(charge, today),
-        annual_amount=charge_annual_amount(charge),
+        annual_amount=charge_annual_amount(charge, monthly_rents),
         missing_statement_periods=missing_statement_periods(charge, covered, today),
     )
 
@@ -628,8 +722,13 @@ def _charge_read(
 async def _charge_response(session: AsyncSession, charge: RentalCharge) -> RentalChargeRead:
     asset = await session.get(RealEstateAsset, charge.asset_id)
     covered = await _statement_periods_by_charge(session, [charge.id])
+    rents = await _expected_rents_by_asset(session, [charge.asset_id])
     return _charge_read(
-        charge, asset.name if asset else "", covered.get(charge.id, set()), local_today()
+        charge,
+        asset.name if asset else "",
+        covered.get(charge.id, set()),
+        local_today(),
+        rents.get(charge.asset_id, ZERO),
     )
 
 
@@ -644,7 +743,7 @@ async def _create_charge_series(
         account_id=account_id,
         profile_id=profile_id,
         label=f"{charge.label} · {asset.name if asset else 'Bien'}",
-        amount=-Decimal(charge.amount),
+        amount=ZERO - Decimal(charge.amount),
         frequency=charge.frequency,
         next_due=_next_occurrence(charge.start_date, step, today),
         recurring_type=CHARGE_RECURRING_TYPES.get(charge.kind, "rental_charge"),
@@ -670,9 +769,12 @@ async def list_charges(
         )
     ).all()
     covered = await _statement_periods_by_charge(session, [charge.id for charge, _ in rows])
+    rents = await _expected_rents_by_asset(session, {charge.asset_id for charge, _ in rows})
     today = local_today()
     return [
-        _charge_read(charge, name, covered.get(charge.id, set()), today)
+        _charge_read(
+            charge, name, covered.get(charge.id, set()), today, rents.get(charge.asset_id, ZERO)
+        )
         for charge, name in rows
     ]
 
@@ -687,6 +789,7 @@ async def create_charge(
     if payload.recurring_series_id is not None:
         await _require_visible_series(session, payload.recurring_series_id, profile.id)
     charge = RentalCharge(**payload.model_dump(exclude={"recurring_account_id"}))
+    await _normalize_fee(session, charge)
     session.add(charge)
     await session.flush()
     if payload.recurring_account_id is not None:
@@ -719,6 +822,7 @@ async def update_charge(
         setattr(charge, field, value)
     if charge.end_date is not None and charge.end_date < charge.start_date:
         raise HTTPException(status_code=422, detail="La fin de la charge doit suivre son debut")
+    await _normalize_fee(session, charge)
 
     if account_id is not None and charge.recurring_series_id is None:
         series = await _create_charge_series(session, charge, account_id, profile.id)
@@ -727,7 +831,7 @@ async def update_charge(
         series = await session.get(RecurringSeries, charge.recurring_series_id)
         if series is not None:
             if (Decimal(charge.amount), charge.frequency) != previous:
-                series.amount = money(-Decimal(charge.amount))
+                series.amount = ZERO - money(charge.amount)
                 series.frequency = charge.frequency
                 series.amount_updated_at = utc_now()
             if (
@@ -1211,6 +1315,7 @@ async def get_summary(
 
         due_to_date = received = outstanding = ZERO
         occupied: set[str] = set()
+        received_by_period: dict[str, Decimal] = defaultdict(lambda: ZERO)
         for lease in asset_leases:
             for period in lease_periods(lease, year_start, year_end):
                 payment = payment_by_key.get((lease.id, period))
@@ -1219,6 +1324,7 @@ async def get_summary(
                 months[period]["rent_due"] += amount_due
                 months[period]["rent_received"] += paid
                 received += paid
+                received_by_period[period] += paid
                 if lease_due_date(lease, period) <= today:
                     due_to_date += amount_due
                     outstanding += max(ZERO, amount_due - paid)
@@ -1228,9 +1334,16 @@ async def get_summary(
         charges_total = ZERO
         missing_count = 0
         for charge in asset_charges:
-            for period in charge_periods(charge, year_start, elapsed_end):
+            # A rate applies to the rents of the month, even when received in advance.
+            last_day = elapsed_end if charge.fee_rate is None else year_end
+            for period in charge_periods(charge, year_start, last_day):
                 statement = statement_by_key.get((charge.id, period))
-                cost = money(statement.amount if statement else charge.amount)
+                if statement is not None:
+                    cost = money(statement.amount)
+                elif charge.fee_rate is not None:
+                    cost = management_fee(charge, received_by_period[period])
+                else:
+                    cost = money(charge.amount)
                 months[period]["charges"] += cost
                 charges_total += cost
             missing_count += len(
@@ -1248,9 +1361,14 @@ async def get_summary(
         active_leases = [lease for lease in asset_leases if lease_is_active(lease, today)]
         monthly_rent = money(sum((Decimal(lease.rent_amount) for lease in active_leases), ZERO))
         monthly_total = money(sum((lease_monthly_total(lease) for lease in active_leases), ZERO))
+        expected_rents = expected_monthly_rents(asset_leases, today)
         annual_charges = money(
             sum(
-                (charge_annual_amount(c) for c in asset_charges if charge_is_active(c, today)),
+                (
+                    charge_annual_amount(c, expected_rents)
+                    for c in asset_charges
+                    if charge_is_active(c, today)
+                ),
                 ZERO,
             )
         )

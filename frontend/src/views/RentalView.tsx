@@ -68,7 +68,7 @@ const chargeKindLabels: Record<RentalChargeKind, string> = {
   condo_fees: 'Charges de copropriété',
   insurance: 'Assurance (PNO)',
   property_tax: 'Taxe foncière',
-  management: 'Frais de gestion',
+  management: 'Honoraires de gestion',
   utilities: 'Énergie / eau',
   other: 'Autre charge',
 }
@@ -94,6 +94,11 @@ const rentStatusLabels: Record<RentStatus, { label: string; tone: 'positive' | '
   unpaid: { label: 'Impayé', tone: 'negative' },
   upcoming: { label: 'À venir', tone: 'neutral' },
 }
+
+const roundCents = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+const percent = (value: string | null) =>
+  maskNumericValue(`${Number(value ?? 0).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} %`)
 
 type RecurringChoice = { seriesId: number | null; accountId: number | null }
 
@@ -191,7 +196,11 @@ export function RentalView({
   }
 
   const [leaseModal, setLeaseModal] = useState<{ open: boolean; lease?: RentalLease }>({ open: false })
-  const [chargeModal, setChargeModal] = useState<{ open: boolean; charge?: RentalCharge }>({ open: false })
+  const [chargeModal, setChargeModal] = useState<{
+    open: boolean
+    charge?: RentalCharge
+    kind?: RentalChargeKind
+  }>({ open: false })
   const [statementModal, setStatementModal] = useState<{
     open: boolean
     statement?: RentalChargeStatement
@@ -222,6 +231,10 @@ export function RentalView({
     ) : null
   const visibleLeases = byAsset((leases.data ?? []).filter((lease) => matchesAsset(lease.asset_id)))
   const visibleCharges = byAsset((charges.data ?? []).filter((charge) => matchesAsset(charge.asset_id)))
+  const rentLeases = visibleLeases.filter((lease) =>
+    Number(lease.start_date.slice(0, 4)) <= year
+    && (!lease.end_date || Number(lease.end_date.slice(0, 4)) >= year))
+  const managementFees = visibleCharges.filter((charge) => charge.kind === 'management')
   const visibleExpenses = byAsset((expenses.data ?? []).filter((expense) => matchesAsset(expense.asset_id)))
   const statementItems = byAsset([
     ...visibleCharges.flatMap((charge) =>
@@ -243,6 +256,72 @@ export function RentalView({
     exceptionnels: Number(point.exceptional_expenses),
   }))
   const yearOptions = Array.from({ length: 6 }, (_, index) => currentYear + 1 - index)
+
+  const chargeCard = (charge: RentalCharge) => {
+    const series = charge.recurring_series_id ? seriesById.get(charge.recurring_series_id) : undefined
+    return (
+      <article className="work-contract-card">
+        <span className="work-list-icon">
+          <Icon name={charge.kind === 'insurance' ? 'lock' : 'recurring'} />
+        </span>
+        <span className="work-list-copy">
+          <span className="work-list-heading">
+            <strong>{charge.label}</strong>
+            <StatusBadge tone={charge.active ? 'positive' : 'neutral'}>
+              {charge.active ? 'Active' : 'Terminée'}
+            </StatusBadge>
+            <StatusBadge>{chargeKindLabels[charge.kind]}</StatusBadge>
+          </span>
+          <small>
+            {charge.asset_name}
+            {charge.provider ? ` · ${charge.provider}` : ''}
+            {' · '}échéance {frequencyLabels[charge.frequency]} depuis {formatMonth(monthInputValue(charge.start_date))}
+          </small>
+          <small>
+            {charge.fee_rate !== null
+              && `${percent(charge.fee_rate)} HT des loyers encaissés + TVA ${percent(charge.fee_vat_rate)} · `}
+            {money(charge.annual_amount)} par an
+            {charge.statement_expected ? ' · décompte attendu à chaque période' : ''}
+          </small>
+          {series && (
+            <span className="linked-entities work-contract-links">
+              <LinkedEntityLink
+                href={routeHash({ name: 'budget', tab: 'recurring', focusId: series.id })}
+                icon="recurring"
+                label={`Dépense récurrente : ${series.label}`}
+              />
+            </span>
+          )}
+        </span>
+        <span className="work-list-value">
+          <strong>{money(charge.amount)}</strong>
+          <small>{charge.fee_rate !== null ? 'TTC par mois, prévu' : 'par échéance'}</small>
+        </span>
+        <span className="row-actions">
+          <button
+            className="icon-action"
+            type="button"
+            aria-label={`Modifier la charge ${charge.label}`}
+            onClick={() => setChargeModal({ open: true, charge })}
+          >
+            <Icon name="edit" />
+          </button>
+          <button
+            className="icon-action destructive-button"
+            type="button"
+            aria-label={`Supprimer la charge ${charge.label}`}
+            onClick={() => {
+              if (window.confirm(`Supprimer la charge ${charge.label} ? Les décomptes sont conservés.`)) {
+                deleteMutation.mutate(`/rental/charges/${charge.id}`)
+              }
+            }}
+          >
+            <Icon name="trash" />
+          </button>
+        </span>
+      </article>
+    )
+  }
 
   const switchAsset = (id?: number) => navigate({ name: 'rental', tab, ...(id ? { assetId: id } : {}) })
   const propertyTabs = rentalAssets.length > 1 && (
@@ -343,7 +422,7 @@ export function RentalView({
             <MetricCard
               label="Loyers impayés"
               value={money(summary.data?.outstanding_rent)}
-              detail="Échéances passées non soldées"
+              detail="Échéances passées non soldées ou à renseigner"
               icon="alert"
               tone={Number(summary.data?.outstanding_rent ?? 0) > 0 ? 'negative' : undefined}
             />
@@ -428,6 +507,37 @@ export function RentalView({
         <div className="view-stack">
           {filters}
           <Panel
+            title="Honoraires de gestion"
+            subtitle="Société qui gère le bien et montant facturé, déduits du revenu net"
+            className="work-action-panel"
+            action={(
+              <button
+                className="secondary-button"
+                type="button"
+                onClick={() => setChargeModal({ open: true, kind: 'management' })}
+              >
+                <Icon name="plus" /> Ajouter des honoraires
+              </button>
+            )}
+          >
+            {managementFees.length > 0 ? (
+              <div className="work-contract-list">
+                {managementFees.map((charge, index) => (
+                  <Fragment key={charge.id}>
+                    {assetHeading(managementFees, index)}
+                    {chargeCard(charge)}
+                  </Fragment>
+                ))}
+              </div>
+            ) : (
+              <EmptyState
+                title="Aucun honoraire de gestion"
+                text="Si une société gère la location, indiquez son nom et le montant de ses honoraires."
+              />
+            )}
+          </Panel>
+
+          <Panel
             title="Baux"
             subtitle="Locataires, loyers et série récurrente de revenu liée au budget"
             className="work-action-panel"
@@ -504,14 +614,6 @@ export function RentalView({
                           </button>
                         </span>
                       </article>
-                      <RentGrid
-                        lease={lease}
-                        year={year}
-                        profileId={profileId}
-                        expandedAttachments={expandedAttachments}
-                        toggleAttachments={toggleAttachments}
-                        onChanged={refresh}
-                      />
                     </div>
                   )
                 })}
@@ -523,6 +625,29 @@ export function RentalView({
               />
             )}
           </Panel>
+
+          {visibleLeases.length > 0 && (
+            <Panel
+              title="Loyers"
+              subtitle={`Encaissements et quittances, mois par mois en ${year}`}
+              className="work-action-panel"
+            >
+              {rentLeases.length > 0 ? rentLeases.map((lease) => (
+                <RentList
+                  key={lease.id}
+                  lease={lease}
+                  year={year}
+                  profileId={profileId}
+                  showHeading={rentLeases.length > 1}
+                  expandedAttachments={expandedAttachments}
+                  toggleAttachments={toggleAttachments}
+                  onChanged={refresh}
+                />
+              )) : (
+                <EmptyState title="Aucun loyer" text={`Aucun bail en cours en ${year}.`} />
+              )}
+            </Panel>
+          )}
         </div>
       )}
 
@@ -541,72 +666,12 @@ export function RentalView({
           >
             {visibleCharges.length > 0 ? (
               <div className="work-contract-list">
-                {visibleCharges.map((charge, index) => {
-                  const series = charge.recurring_series_id ? seriesById.get(charge.recurring_series_id) : undefined
-                  return (
-                    <Fragment key={charge.id}>
+                {visibleCharges.map((charge, index) => (
+                  <Fragment key={charge.id}>
                     {assetHeading(visibleCharges, index)}
-                    <article className="work-contract-card">
-                      <span className="work-list-icon">
-                        <Icon name={charge.kind === 'insurance' ? 'lock' : 'recurring'} />
-                      </span>
-                      <span className="work-list-copy">
-                        <span className="work-list-heading">
-                          <strong>{charge.label}</strong>
-                          <StatusBadge tone={charge.active ? 'positive' : 'neutral'}>
-                            {charge.active ? 'Active' : 'Terminée'}
-                          </StatusBadge>
-                          <StatusBadge>{chargeKindLabels[charge.kind]}</StatusBadge>
-                        </span>
-                        <small>
-                          {charge.asset_name}
-                          {charge.provider ? ` · ${charge.provider}` : ''}
-                          {' · '}échéance {frequencyLabels[charge.frequency]} depuis {formatMonth(monthInputValue(charge.start_date))}
-                        </small>
-                        <small>
-                          {money(charge.annual_amount)} par an
-                          {charge.statement_expected ? ' · décompte attendu à chaque période' : ''}
-                        </small>
-                        {series && (
-                          <span className="linked-entities work-contract-links">
-                            <LinkedEntityLink
-                              href={routeHash({ name: 'budget', tab: 'recurring', focusId: series.id })}
-                              icon="recurring"
-                              label={`Dépense récurrente : ${series.label}`}
-                            />
-                          </span>
-                        )}
-                      </span>
-                      <span className="work-list-value">
-                        <strong>{money(charge.amount)}</strong>
-                        <small>par échéance</small>
-                      </span>
-                      <span className="row-actions">
-                        <button
-                          className="icon-action"
-                          type="button"
-                          aria-label={`Modifier la charge ${charge.label}`}
-                          onClick={() => setChargeModal({ open: true, charge })}
-                        >
-                          <Icon name="edit" />
-                        </button>
-                        <button
-                          className="icon-action destructive-button"
-                          type="button"
-                          aria-label={`Supprimer la charge ${charge.label}`}
-                          onClick={() => {
-                            if (window.confirm(`Supprimer la charge ${charge.label} ? Les décomptes sont conservés.`)) {
-                              deleteMutation.mutate(`/rental/charges/${charge.id}`)
-                            }
-                          }}
-                        >
-                          <Icon name="trash" />
-                        </button>
-                      </span>
-                    </article>
-                    </Fragment>
-                  )
-                })}
+                    {chargeCard(charge)}
+                  </Fragment>
+                ))}
               </div>
             ) : (
               <EmptyState
@@ -821,6 +886,8 @@ export function RentalView({
       {chargeModal.open && (
         <ChargeFormModal
           charge={chargeModal.charge}
+          defaultKind={chargeModal.kind}
+          leases={leases.data ?? []}
           assets={rentalAssets}
           defaultAssetId={selectedAssetId}
           recurringSeries={recurringSeries.data ?? []}
@@ -886,15 +953,17 @@ function AttachmentToggle({
   )
 }
 
-function RentGrid({
+function RentList({
   lease,
   year,
   profileId,
+  showHeading,
   expandedAttachments,
   toggleAttachments,
   onChanged,
 }: {
   lease: RentalLease
+  showHeading: boolean
   year: number
   profileId: number
   expandedAttachments: string | null
@@ -920,36 +989,74 @@ function RentGrid({
     onSuccess: onChanged,
   })
 
-  if (!rents.data || rents.data.length === 0) {
-    return null
-  }
+  const editButton = (rent: RentalRentPeriod) => (
+    <button
+      className="icon-action"
+      type="button"
+      aria-label={`Saisir l'encaissement de ${formatMonth(rent.period)}`}
+      onClick={() => setPaymentModal(rent)}
+    >
+      <Icon name="edit" />
+    </button>
+  )
+  // Most recent month first, like every other history list.
+  const items = [...(rents.data ?? [])].reverse()
+
   return (
-    <div className="rental-rent-grid">
-      {rents.data.map((rent) => {
-        const status = rentStatusLabels[rent.status]
-        const key = `payment-${rent.payment_id}`
-        return (
-          <div className={`rental-rent-row status-${rent.status}`} key={rent.period}>
-            <span className="rental-rent-month">
-              <strong>{formatMonth(rent.period)}</strong>
-              <small>échéance {formatDate(rent.due_date)}</small>
-            </span>
-            <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
-            <span className="rental-rent-amount">
-              <strong>{money(rent.amount_received)}</strong>
-              <small>sur {money(rent.amount_due)}{rent.received_on ? ` · reçu le ${formatDate(rent.received_on)}` : ''}</small>
-            </span>
-            <span className="row-actions">
-              {rent.status !== 'paid' && (
+    <div className="work-payslip-list">
+      {showHeading && (
+        <h3 className="rental-asset-heading">
+          <Icon name="family" /> {lease.tenant_name} · {lease.asset_name}
+        </h3>
+      )}
+      {rents.error && <p className="form-error">{errorMessage(rents.error)}</p>}
+      {items.map((rent) => {
+        // Nothing entered for a past due date: to fill in, not (yet) an unpaid rent.
+        if (rent.payment_id === null && rent.status === 'unpaid') {
+          return (
+            <article className="work-payslip-card missing-payslip-card" key={rent.period}>
+              <span className="work-list-icon"><Icon name="alert" /></span>
+              <span className="work-list-copy">
+                <span className="work-list-heading"><strong>{rent.period}</strong></span>
+                <small>{lease.tenant_name} · échéance {formatDate(rent.due_date)} · attendu {money(rent.amount_due)}</small>
+              </span>
+              <span className="work-list-value"><strong>Loyer à renseigner</strong></span>
+              <span className="row-actions">
                 <button
-                  className="secondary-button small-button"
+                  className="secondary-button small-button missing-payslip-create"
                   type="button"
+                  aria-label={`Marquer le loyer de ${formatMonth(rent.period)} comme encaissé`}
                   disabled={quickPay.isPending}
                   onClick={() => quickPay.mutate(rent)}
                 >
                   <Icon name="check" /> Encaissé
                 </button>
-              )}
+                {editButton(rent)}
+              </span>
+            </article>
+          )
+        }
+        const status = rentStatusLabels[rent.status]
+        const key = `payment-${rent.payment_id}`
+        return (
+          <article className="work-payslip-card" key={rent.period}>
+            <span className="work-list-icon"><Icon name="receipt" /></span>
+            <span className="work-list-copy">
+              <span className="work-list-heading">
+                <strong>{rent.period}</strong>
+                <StatusBadge tone={status.tone}>{status.label}</StatusBadge>
+              </span>
+              <small>
+                {lease.tenant_name} · échéance {formatDate(rent.due_date)}
+                {rent.received_on ? ` · reçu le ${formatDate(rent.received_on)}` : ''}
+              </small>
+              {rent.notes && <small>{rent.notes}</small>}
+            </span>
+            <span className="work-list-value">
+              <strong>{money(rent.payment_id === null ? rent.amount_due : rent.amount_received)}</strong>
+              <small>{rent.payment_id === null ? 'attendu' : `sur ${money(rent.amount_due)}`}</small>
+            </span>
+            <span className="row-actions">
               {rent.payment_id !== null && (
                 <AttachmentToggle
                   count={rent.attachment_count}
@@ -957,14 +1064,7 @@ function RentGrid({
                   onToggle={() => toggleAttachments(key)}
                 />
               )}
-              <button
-                className="icon-action"
-                type="button"
-                aria-label={`Saisir l'encaissement de ${formatMonth(rent.period)}`}
-                onClick={() => setPaymentModal(rent)}
-              >
-                <Icon name="edit" />
-              </button>
+              {editButton(rent)}
               {rent.payment_id !== null && (
                 <button
                   className="icon-action destructive-button"
@@ -985,7 +1085,7 @@ function RentGrid({
                 <AttachmentManager owner={{ kind: 'rental-payment', paymentId: rent.payment_id }} readOnly={false} />
               </div>
             )}
-          </div>
+          </article>
         )
       })}
       {paymentModal && (
@@ -1229,7 +1329,7 @@ function PaymentFormModal({
       <form className="modal-form work-modal-form" id={formId} onSubmit={submit}>
         {error && <p className="form-error work-modal-wide">{error}</p>}
         <div className="work-form-grid">
-          <Field label="Montant reçu (€)">
+          <Field label="Montant reçu (€)" hint="Avant déduction des honoraires de gestion, comptés à part.">
             <FormInput
               type="number"
               step="0.01"
@@ -1260,6 +1360,8 @@ function PaymentFormModal({
 
 function ChargeFormModal({
   charge,
+  defaultKind = 'condo_fees',
+  leases,
   assets,
   defaultAssetId,
   recurringSeries,
@@ -1268,6 +1370,8 @@ function ChargeFormModal({
   onSuccess,
 }: {
   charge?: RentalCharge
+  defaultKind?: RentalChargeKind
+  leases: RentalLease[]
   assets: RealEstateAsset[]
   defaultAssetId?: number
   recurringSeries: RecurringSeries[]
@@ -1276,7 +1380,18 @@ function ChargeFormModal({
   onSuccess: () => void
 }) {
   const [error, setError] = useState<string | null>(null)
-  const [kind, setKind] = useState<RentalChargeKind>(charge?.kind ?? 'condo_fees')
+  const [kind, setKind] = useState<RentalChargeKind>(charge?.kind ?? defaultKind)
+  const [assetId, setAssetId] = useState(charge?.asset_id ?? defaultAssetId ?? assets[0]?.id)
+  const [feeMode, setFeeMode] = useState<'amount' | 'rate'>(charge?.fee_rate ? 'rate' : 'amount')
+  const [feeRate, setFeeRate] = useState(charge?.fee_rate ?? '')
+  const [feeVatRate, setFeeVatRate] = useState(charge?.fee_vat_rate ?? '20')
+  const isManagement = kind === 'management'
+  const usesRate = isManagement && feeMode === 'rate'
+  const monthlyRents = leases
+    .filter((lease) => lease.active && lease.asset_id === assetId)
+    .reduce((total, lease) => total + Number(lease.monthly_total), 0)
+  const feeBeforeTax = roundCents(monthlyRents * Number(feeRate) / 100)
+  const feeVat = roundCents(feeBeforeTax * Number(feeVatRate) / 100)
   const formId = charge ? `rental-charge-${charge.id}` : 'rental-charge-create'
   const mutation = useMutation({
     mutationFn: (data: Record<string, unknown>) =>
@@ -1295,8 +1410,14 @@ function ChargeFormModal({
       kind,
       label: String(form.get('label') || ''),
       provider: form.get('provider') ? String(form.get('provider')) : null,
-      amount: String(form.get('amount') || '0'),
-      frequency: String(form.get('frequency') || 'quarterly'),
+      ...(usesRate
+        ? { fee_rate: feeRate, fee_vat_rate: feeVatRate || '0', frequency: 'monthly' }
+        : {
+          amount: String(form.get('amount') || '0'),
+          fee_rate: null,
+          fee_vat_rate: null,
+          frequency: String(form.get('frequency') || 'quarterly'),
+        }),
       start_date: monthBoundaryDate(String(form.get('start_date') || '')),
       end_date: endMonth ? monthBoundaryDate(endMonth, 'end') : null,
       statement_expected: form.get('statement_expected') === 'true',
@@ -1305,11 +1426,19 @@ function ChargeFormModal({
       notes: form.get('notes') ? String(form.get('notes')) : null,
     })
   }
-  const expectsStatementByDefault = charge?.statement_expected ?? (kind === 'condo_fees' || kind === 'management')
+  const expectsStatementByDefault = charge?.statement_expected ?? kind === 'condo_fees'
   return (
     <Modal
-      title={charge ? 'Modifier la charge' : 'Nouvelle charge du bien'}
-      description="Charges de copropriété, assurance, taxe… La série du budget liée est mise à jour avec le montant et la fréquence."
+      title={
+        isManagement
+          ? charge ? 'Modifier les honoraires de gestion' : 'Nouveaux honoraires de gestion'
+          : charge ? 'Modifier la charge' : 'Nouvelle charge du bien'
+      }
+      description={`${
+        isManagement
+          ? 'Montant facturé par la société qui gère le bien, déduit du revenu net.'
+          : 'Charges de copropriété, assurance, taxe…'
+      } La série du budget liée est mise à jour avec le montant et la fréquence.`}
       onClose={onClose}
       actions={(
         <>
@@ -1324,7 +1453,13 @@ function ChargeFormModal({
         {error && <p className="form-error work-modal-wide">{error}</p>}
         <div className="work-form-grid">
           <Field label="Bien">
-            <FormSelect name="asset_id" defaultValue={charge?.asset_id ?? defaultAssetId ?? assets[0]?.id} disabled={Boolean(charge)} required>
+            <FormSelect
+              name="asset_id"
+              value={assetId}
+              onChange={(event) => setAssetId(Number(event.target.value))}
+              disabled={Boolean(charge)}
+              required
+            >
               {assets.map((asset) => (
                 <option key={asset.id} value={asset.id}>{asset.name}</option>
               ))}
@@ -1348,21 +1483,65 @@ function ChargeFormModal({
               maxLength={120}
             />
           </Field>
-          <Field label={kind === 'insurance' ? 'Assureur' : 'Syndic / prestataire'}>
-            <FormInput name="provider" defaultValue={charge?.provider ?? ''} maxLength={120} />
+          <Field label={isManagement ? 'Société de gestion' : kind === 'insurance' ? 'Assureur' : 'Syndic / prestataire'}>
+            <FormInput name="provider" defaultValue={charge?.provider ?? ''} required={isManagement} maxLength={120} />
           </Field>
         </div>
-        <div className="work-form-grid work-form-grid-three">
-          <Field label="Montant par échéance (€)">
-            <FormInput type="number" step="0.01" min="0" name="amount" defaultValue={charge?.amount ?? ''} required />
-          </Field>
-          <Field label="Fréquence">
-            <FormSelect name="frequency" defaultValue={charge?.frequency ?? 'quarterly'}>
-              <option value="monthly">Mensuelle</option>
-              <option value="quarterly">Trimestrielle</option>
-              <option value="yearly">Annuelle</option>
+        {isManagement && (
+          <Field
+            label="Mode de calcul"
+            hint={usesRate
+              ? `Pourcentage du loyer et des provisions encaissés chaque mois.${monthlyRents > 0 && Number(feeRate) > 0
+                ? ` Sur ${money(monthlyRents)} : ${money(feeBeforeTax)} HT + ${money(feeVat)} de TVA = ${money(feeBeforeTax + feeVat)} TTC.`
+                : ''}`
+              : 'Même montant à chaque échéance, TVA comprise.'}
+          >
+            <FormSelect value={feeMode} onChange={(event) => setFeeMode(event.target.value as 'amount' | 'rate')}>
+              <option value="amount">Montant fixe (€)</option>
+              <option value="rate">Pourcentage des loyers (%)</option>
             </FormSelect>
           </Field>
+        )}
+        <div className="work-form-grid work-form-grid-three">
+          {usesRate ? (
+            <>
+              <Field label="Taux HT (%)">
+                <FormInput
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  max="100"
+                  value={feeRate}
+                  onChange={(event) => setFeeRate(event.target.value)}
+                  required
+                />
+              </Field>
+              <Field label="TVA (%)">
+                <FormInput
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max="100"
+                  value={feeVatRate}
+                  onChange={(event) => setFeeVatRate(event.target.value)}
+                  required
+                />
+              </Field>
+            </>
+          ) : (
+            <>
+              <Field label={isManagement ? 'Honoraires TTC par échéance (€)' : 'Montant par échéance (€)'}>
+                <FormInput type="number" step="0.01" min="0" name="amount" defaultValue={charge?.amount ?? ''} required />
+              </Field>
+              <Field label="Fréquence">
+                <FormSelect name="frequency" key={kind} defaultValue={charge?.frequency ?? (isManagement ? 'monthly' : 'quarterly')}>
+                  <option value="monthly">Mensuelle</option>
+                  <option value="quarterly">Trimestrielle</option>
+                  <option value="yearly">Annuelle</option>
+                </FormSelect>
+              </Field>
+            </>
+          )}
           <Field label="Décompte attendu">
             <FormSelect name="statement_expected" key={kind} defaultValue={expectsStatementByDefault ? 'true' : 'false'}>
               <option value="true">Oui</option>

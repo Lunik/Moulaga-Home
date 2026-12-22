@@ -1625,7 +1625,20 @@ async def _seed_rental(
         status="active",
         recurring_type="home_insurance",
     )
-    session.add_all([rent_income, previous_rent_income, condo_series, insurance_series])
+    management_series = RecurringSeries(
+        label="Honoraires de gestion · Studio locatif demo",
+        account_id=account.id,
+        category_id=None,
+        frequency="monthly",
+        next_due=add_month(anchor, 1),
+        amount=money("-46.80"),
+        amount_type="fixed",
+        status="active",
+        recurring_type="rental_charge",
+    )
+    session.add_all(
+        [rent_income, previous_rent_income, condo_series, insurance_series, management_series]
+    )
     await session.flush()
 
     previous_lease = RentalLease(
@@ -1667,19 +1680,24 @@ async def _seed_rental(
                 received_on=month.replace(day=5),
             )
         )
-    # Paid months, then a partial month and an unpaid month before the current one.
+    # Paid months, one confirmed unpaid, one partial, then a month left to fill in.
     for offset in range(12, 0, -1):
         if offset == 1:
             continue
         month = add_month(anchor, -offset)
         partial = offset == 2
+        unpaid = offset == 4
         payments.append(
             RentalPayment(
                 lease_id=current_lease.id,
                 period=f"{month.year:04d}-{month.month:02d}",
-                amount_received=money("300.00" if partial else "650.00"),
-                received_on=month.replace(day=8 if partial else 5),
-                notes="Paiement partiel, solde attendu" if partial else None,
+                amount_received=money("0.00" if unpaid else "300.00" if partial else "650.00"),
+                received_on=None if unpaid else month.replace(day=8 if partial else 5),
+                notes=(
+                    "Loyer impayé, relance envoyée"
+                    if unpaid
+                    else "Paiement partiel, solde attendu" if partial else None
+                ),
             )
         )
     session.add_all(payments)
@@ -1717,7 +1735,21 @@ async def _seed_rental(
         statement_expected=False,
         notes="Non liée au budget pour illustrer une charge hors récurrent",
     )
-    session.add_all([condo, insurance, property_tax])
+    management = RentalCharge(
+        asset_id=studio.id,
+        kind="management",
+        label="Honoraires de gestion",
+        provider="Agence de gestion fictive demo",
+        # 6 % before tax of 650.00, plus 20 % VAT.
+        amount=money("46.80"),
+        fee_rate=Decimal("6.00"),
+        fee_vat_rate=Decimal("20.00"),
+        frequency="monthly",
+        start_date=add_month(anchor, -12),
+        statement_expected=False,
+        recurring_series_id=management_series.id,
+    )
+    session.add_all([condo, insurance, property_tax, management])
     await session.flush()
 
     # Every completed quarter has a statement except the most recent one.
@@ -1834,11 +1866,24 @@ async def _seed_rental(
             statement_expected=False,
         )
     )
+    session.add(
+        RentalCharge(
+            asset_id=parking.id,
+            kind="management",
+            label="Honoraires de gestion",
+            provider="Agence de gestion fictive demo",
+            amount=money("6.50"),
+            frequency="monthly",
+            start_date=add_month(anchor, -6),
+            statement_expected=False,
+            notes="Montant fixe, à comparer aux honoraires en pourcentage du studio",
+        )
+    )
     await session.flush()
     return {
         "rental_leases": 3,
         "rental_payments": len(payments) + len(parking_payments),
-        "rental_charges": 4,
+        "rental_charges": 6,
         "rental_statements": len(statements),
         "rental_expenses": len(expenses),
         "rental_attachments": len(attachments),

@@ -1531,6 +1531,8 @@ _RENTAL_FREQUENCY = "^(monthly|quarterly|yearly)$"
 _RENTAL_CHARGE_KIND = "^(condo_fees|insurance|property_tax|management|utilities|other)$"
 _RENTAL_EXPENSE_KIND = "^(works|repair|furniture|fees|tax|other)$"
 _NON_NEGATIVE_MONEY = {**_MONEY, "ge": 0}
+_FEE_RATE = {"gt": 0, "le": 100, "max_digits": 5, "decimal_places": 2}
+_VAT_RATE = {"ge": 0, "le": 100, "max_digits": 5, "decimal_places": 2}
 
 
 class RentalAttachmentRead(BaseModel):
@@ -1631,7 +1633,10 @@ class _RentalChargeFields(BaseModel):
     kind: str = Field(default="condo_fees", pattern=_RENTAL_CHARGE_KIND)
     label: str = Field(min_length=1, max_length=120)
     provider: str | None = Field(default=None, max_length=120)
-    amount: Decimal = Field(**_NON_NEGATIVE_MONEY)
+    # Computed from the leases when ``fee_rate`` is set.
+    amount: Decimal = Field(default=Decimal("0.00"), **_NON_NEGATIVE_MONEY)
+    fee_rate: Decimal | None = Field(default=None, **_FEE_RATE)
+    fee_vat_rate: Decimal | None = Field(default=None, **_VAT_RATE)
     frequency: str = Field(default="quarterly", pattern=_RENTAL_FREQUENCY)
     start_date: date
     end_date: date | None = None
@@ -1649,6 +1654,8 @@ class RentalChargeCreate(_RentalChargeFields):
     def _check_dates(self) -> RentalChargeCreate:
         if self.end_date is not None and self.end_date < self.start_date:
             raise ValueError("La fin de la charge doit suivre son debut")
+        if self.fee_rate is None and "amount" not in self.model_fields_set:
+            raise ValueError("Indiquez un montant ou un taux d'honoraires")
         if self.recurring_series_id is not None and self.recurring_account_id is not None:
             raise ValueError("Choisissez une serie existante ou un compte, pas les deux")
         return self
@@ -1659,6 +1666,8 @@ class RentalChargeUpdate(BaseModel):
     label: str | None = Field(default=None, min_length=1, max_length=120)
     provider: str | None = Field(default=None, max_length=120)
     amount: Decimal | None = Field(default=None, **_NON_NEGATIVE_MONEY)
+    fee_rate: Decimal | None = Field(default=None, **_FEE_RATE)
+    fee_vat_rate: Decimal | None = Field(default=None, **_VAT_RATE)
     frequency: str | None = Field(default=None, pattern=_RENTAL_FREQUENCY)
     start_date: date | None = None
     end_date: date | None = None

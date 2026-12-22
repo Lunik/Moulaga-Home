@@ -823,6 +823,9 @@ class RentalCharge(Base):
     label: Mapped[str] = mapped_column(String(120))
     provider: Mapped[str | None] = mapped_column(String(120), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    # Management fees may be a pre-tax share of the rents instead of a fixed amount.
+    fee_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    fee_vat_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
     frequency: Mapped[str] = mapped_column(String(16), default="quarterly")
     start_date: Mapped[date] = mapped_column(Date)
     end_date: Mapped[date | None] = mapped_column(Date, nullable=True)

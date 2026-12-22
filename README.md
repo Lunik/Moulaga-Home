@@ -23,6 +23,7 @@ restent dans une base SQLite locale et persistante.
   contributions et performance du portefeuille ;
 - gestion locative des biens « locatif » ou « commercial » : baux lies a une serie recurrente
   de revenu, suivi mensuel des loyers encaisses, partiels ou impayes avec quittances jointes,
+  honoraires de gestion avec societe, en montant fixe ou en pourcentage HT des loyers plus TVA,
   charges du bien configurables (trimestrielles par defaut) et assurance rattachees au budget
   recurrent, decomptes de charges avec detection des periodes manquantes et pieces jointes,
   frais exceptionnels avec factures, revenu net, rendements et taux d'occupation par annee,
