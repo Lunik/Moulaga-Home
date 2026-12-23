@@ -76,7 +76,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.profiles == 3
     assert result.contracts == 5
     assert result.contract_attachments == 1
-    assert result.payslips == 10
+    assert result.payslips == 11
     assert result.payslip_attachments == 1
     assert result.rental_leases == 3
     assert result.rental_payments == 33
@@ -302,7 +302,9 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
         assert internship_contract["status"] == "ended"
 
         payslips = client.get("/api/work/payslips").json()
-        assert len(payslips) == 8
+        assert len(payslips) == 9
+        same_month = [item for item in payslips if item["period"] == "2026-05"]
+        assert sorted(item["gross_salary"] for item in same_month) == ["0.00", "4333.33"]
         assert payslips[0]["period"] == "2026-09"
         assert payslips[0]["net_after_tax"] == salary["amount"]
         assert len(payslips[0]["attachments"]) == 1
@@ -360,7 +362,7 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
         projection = pension["projection"]
         assert projection["reference_annual_gross"] == "51999.96"
         assert projection["simulated_end_annual_gross"] == "36000.00"
-        assert projection["payslip_count"] == 8
+        assert projection["payslip_count"] == 9
         assert projection["covered_years"] == [2026, 2021, 2011, 2010]
         assert [scenario["kind"] for scenario in projection["scenarios"]] == [
             "long_career",

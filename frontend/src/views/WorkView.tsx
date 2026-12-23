@@ -161,15 +161,18 @@ export function WorkView({
   // Chart Data preparation
   const remunerationChartData = useMemo(() => {
     if (!payslips.data || payslips.data.length === 0) return []
-    return [...payslips.data]
-      .reverse()
-      .map((s) => ({
-        period: s.period,
-        brut: parseFloat(s.gross_salary),
-        netAvantImpôt: parseFloat(s.net_before_tax),
-        netAprèsImpôt: parseFloat(s.net_after_tax),
-        primes: parseFloat(s.bonuses),
-      }))
+    // Several pay slips can share a month (job change, participation-only slip):
+    // plot one point per month, not one per slip.
+    const byPeriod = new Map<string, { period: string; brut: number; netAvantImpôt: number; netAprèsImpôt: number }>()
+    for (const s of [...payslips.data].reverse()) {
+      const month = byPeriod.get(s.period)
+        ?? { period: s.period, brut: 0, netAvantImpôt: 0, netAprèsImpôt: 0 }
+      month.brut += parseFloat(s.gross_salary)
+      month.netAvantImpôt += parseFloat(s.net_before_tax)
+      month.netAprèsImpôt += parseFloat(s.net_after_tax)
+      byPeriod.set(s.period, month)
+    }
+    return [...byPeriod.values()]
   }, [payslips.data])
 
   const packageBreakdownData = useMemo(() => {
@@ -351,7 +354,7 @@ export function WorkView({
                       <CartesianGrid stroke="var(--line)" strokeDasharray="4 5" vertical={false} />
                       <XAxis dataKey="period" axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} />
                       <YAxis axisLine={false} tickLine={false} tick={{ fill: 'var(--muted)', fontSize: 12 }} tickFormatter={compactMoney} />
-                      <Tooltip contentStyle={chartTooltipStyle} formatter={(val: unknown) => [money(Number(val ?? 0)), '']} />
+                      <Tooltip contentStyle={chartTooltipStyle} formatter={(val: unknown) => money(Number(val ?? 0))} />
                       <Legend />
                       <Line type="monotone" dataKey="brut" name="Brut" stroke="#8758f6" strokeWidth={2.2} dot={false} />
                       <Line type="monotone" dataKey="netAvantImpôt" name="Net avant impôt" stroke="#16c79a" strokeWidth={2.2} dot={false} />

@@ -1415,6 +1415,17 @@ async def _seed(
             notes="Dernier bulletin du CDD de démonstration",
         )
     )
+    # Second slip of a month already covered by the current contract, without any salary:
+    # the remuneration chart must add both up instead of dropping to zero.
+    payslips.append(
+        PaySlip(
+            contract_id=previous_contract.id,
+            period="2026-05",
+            employer_contributions=money("90.00"),
+            employer_profit_sharing=money("450.00"),
+            notes="Participation versée après la fin du CDD de démonstration",
+        )
+    )
     payslips.extend(
         [
             PaySlip(
