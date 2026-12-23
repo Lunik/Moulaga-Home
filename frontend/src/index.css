@@ -7422,3 +7422,59 @@ html[data-theme="light"] .document-file-icon {
 .rental-asset-heading .app-icon {
   width: 0.95rem;
 }
+
+.savings-plan-card .progress-track {
+  max-width: 26rem;
+  margin-top: 0.6rem;
+}
+
+.savings-plan-card .work-list-copy > small {
+  overflow-wrap: anywhere;
+}
+
+.savings-plan-toggle {
+  display: grid;
+  width: 2.7rem;
+  height: 2.7rem;
+  place-items: center;
+  border: 2px solid var(--line-strong);
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.savings-plan-toggle:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.savings-plan-toggle.done {
+  border-color: var(--positive);
+  color: var(--positive);
+}
+
+.savings-plan-toggle .app-icon {
+  width: 1.15rem;
+}
+
+.savings-plan-note {
+  margin-top: 0.9rem;
+  color: var(--muted);
+  font-size: 0.72rem;
+  line-height: 1.5;
+}
+
+.savings-plan-account-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+
+.savings-plan-account-link:hover {
+  text-decoration: underline;
+}

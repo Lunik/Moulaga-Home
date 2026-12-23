@@ -31,6 +31,7 @@ def load_app(tmp_path, monkeypatch):
     import app.routers.profiles
     import app.routers.recurring
     import app.routers.rental
+    import app.routers.savings_plan
     import app.routers.update_prompts
     import app.routers.wealth
     import app.routers.work
@@ -50,6 +51,7 @@ def load_app(tmp_path, monkeypatch):
         app.routers.budgets,
         app.routers.recurring,
         app.routers.rental,
+        app.routers.savings_plan,
         app.routers.update_prompts,
         app.routers.wealth,
         app.routers.work,

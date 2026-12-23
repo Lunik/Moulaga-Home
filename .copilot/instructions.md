@@ -57,6 +57,8 @@ cd frontend && npm run build && npm run lint
 - Les projections de livrets reposent sur le taux du compte et n'anticipent aucun versement.
 - La gestion locative herite de la propriete du bien et n'alimente le budget que via les series
   recurrentes liees aux baux et aux charges.
+- Le plan d'epargne est prive par profil ; sa rentabilite exclut les versements et ne cree aucun
+  registre d'operations.
 - Toute fonctionnalite ajoutee ou modifiee doit avoir un scenario synthetique dans
   `backend/app/commands/seed_demo.py` et une assertion de contrat dans
   `backend/tests/test_seed_demo.py`.

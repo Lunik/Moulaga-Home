@@ -24,6 +24,7 @@ from .routers import (
     profiles,
     recurring,
     rental,
+    savings_plan,
     update_prompts,
     wealth,
     work,
@@ -85,6 +86,7 @@ def create_app() -> FastAPI:
     app.include_router(wealth.router, prefix="/api")
     app.include_router(work.router, prefix="/api")
     app.include_router(rental.router, prefix="/api")
+    app.include_router(savings_plan.router, prefix="/api")
     app.include_router(household.router, prefix="/api")
     app.include_router(profiles.router, prefix="/api")
 

@@ -798,3 +798,50 @@ export interface RentalSummary {
   net_income: Money
   months: RentalMonthPoint[]
 }
+
+export type SavingsPlanStepStatus = 'todo' | 'in_progress' | 'done'
+
+export interface SavingsPlanStep {
+  id: number
+  title: string
+  status: SavingsPlanStepStatus
+  target_amount: Money | null
+  done_amount: Money
+  due_date: string | null
+  completed_on: string | null
+  notes: string | null
+}
+
+export interface SavingsPlanDecision {
+  id: number
+  decided_on: string
+  title: string
+  reason: string | null
+  review_condition: string | null
+}
+
+export interface SavingsPlanAccount {
+  id: number
+  account_id: number
+  account_name: string
+  started_on: string
+  account_start_value: Money
+  reference_rate: string
+  start_value: Money
+  net_invested: Money
+  current_value: Money
+  gain: Money
+  return_rate: string | null
+  reference_gain: Money
+  prices_updated_on: string | null
+}
+
+export interface SavingsPlanPerformance {
+  accounts: SavingsPlanAccount[]
+  start_value: Money
+  net_invested: Money
+  current_value: Money
+  gain: Money
+  return_rate: string | null
+  reference_gain: Money
+}

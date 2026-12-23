@@ -28,6 +28,9 @@ restent dans une base SQLite locale et persistante.
   recurrent, decomptes de charges avec detection des periodes manquantes et pieces jointes,
   frais exceptionnels avec factures, revenu net, rendements et taux d'occupation par annee,
   separes par bien ; quittances, decomptes et factures sont aussi listes dans Documents ;
+- plan d'epargne prive par profil : etapes avec montant vise, montant cumule et echeance, journal des
+  decisions, et rentabilite des comptes de placement suivis, versements exclus, comparee au meme
+  argent place sur un livret ;
 - centre de demandes de mise a jour, accessible depuis la cloche de notification, pour les
   releves et fiches de paie manquants, les montants anciens, les documents absents et les
   informations patrimoniales, contractuelles ou de retraite a verifier ; les demandes peuvent

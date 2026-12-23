@@ -36,7 +36,7 @@ from .models import Base
 logger = logging.getLogger("moulaga.migrations")
 
 MULTI_USER_SCHEMA_VERSION = 26
-SCHEMA_VERSION = 33
+SCHEMA_VERSION = 34
 OBSOLETE_TABLES = frozenset(
     {
         "categorization_rules",

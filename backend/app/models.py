@@ -928,3 +928,66 @@ class RentalExpenseAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
     expense: Mapped[RentalExpense] = relationship(back_populates="attachments")
+
+
+class SavingsPlanStep(Base):
+    """A step of one profile's private savings plan, with a cumulative amount.
+
+    ``done_amount`` is a running total edited by the user, never a ledger.
+    """
+
+    __tablename__ = "savings_plan_steps"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("household_members.id", ondelete="CASCADE"), index=True
+    )
+    title: Mapped[str] = mapped_column(String(160))
+    status: Mapped[str] = mapped_column(String(16), default="todo")
+    target_amount: Mapped[Decimal | None] = mapped_column(Numeric(12, 2), nullable=True)
+    done_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=ZERO)
+    due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    completed_on: Mapped[date | None] = mapped_column(Date, nullable=True)
+    notes: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SavingsPlanDecision(Base):
+    """A dated decision of a profile, with its reason and what would change it."""
+
+    __tablename__ = "savings_plan_decisions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("household_members.id", ondelete="CASCADE"), index=True
+    )
+    decided_on: Mapped[date] = mapped_column(Date, index=True)
+    title: Mapped[str] = mapped_column(String(160))
+    reason: Mapped[str | None] = mapped_column(String(1000), nullable=True)
+    review_condition: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class SavingsPlanAccount(Base):
+    """An investment account whose return a profile follows from a start date.
+
+    ``start_value`` is the value of the whole account's holdings before
+    the operations of ``started_on``; owner shares are only applied when it is read.
+    """
+
+    __tablename__ = "savings_plan_accounts"
+    __table_args__ = (
+        UniqueConstraint("profile_id", "account_id", name="uq_savings_plan_profile_account"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    profile_id: Mapped[int] = mapped_column(
+        ForeignKey("household_members.id", ondelete="CASCADE"), index=True
+    )
+    account_id: Mapped[int] = mapped_column(
+        ForeignKey("accounts.id", ondelete="CASCADE"), index=True
+    )
+    started_on: Mapped[date] = mapped_column(Date)
+    start_value: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=ZERO)
+    reference_rate: Mapped[Decimal] = mapped_column(Numeric(6, 3), default=Decimal("1.700"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

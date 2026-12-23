@@ -22,6 +22,7 @@ export type Route =
   | { name: 'documents'; tab: DocumentsTab }
   | { name: 'work'; tab: WorkTab; focusId?: number }
   | { name: 'rental'; tab: RentalTab; assetId?: number }
+  | { name: 'savings-plan' }
   | { name: 'family' }
   | { name: 'settings' }
 
@@ -68,6 +69,7 @@ export function routeHash(route: Route): string {
   switch (route.name) {
     case 'dashboard':
     case 'accounts':
+    case 'savings-plan':
     case 'family':
     case 'settings':
       return `#/${route.name}`
@@ -136,6 +138,7 @@ function parseHash(hash: string): Route {
     const assetId = positiveInteger(parts[2])
     return assetId ? { name: 'rental', tab, assetId } : { name: 'rental', tab }
   }
+  if (parts[0] === 'savings-plan') return { name: 'savings-plan' }
   if (parts[0] === 'family') return { name: 'family' }
   if (parts[0] === 'settings') return { name: 'settings' }
   return { name: 'dashboard' }

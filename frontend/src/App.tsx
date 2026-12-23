@@ -18,6 +18,7 @@ const BudgetView = lazy(() => import('./views/BudgetView').then((module) => ({ d
 const DashboardView = lazy(() => import('./views/DashboardView').then((module) => ({ default: module.DashboardView })))
 const DocumentsView = lazy(() => import('./views/DocumentsView').then((module) => ({ default: module.DocumentsView })))
 const FamilyView = lazy(() => import('./views/FamilyView').then((module) => ({ default: module.FamilyView })))
+const SavingsPlanView = lazy(() => import('./views/SavingsPlanView').then((module) => ({ default: module.SavingsPlanView })))
 const SettingsView = lazy(() => import('./views/SettingsView').then((module) => ({ default: module.SettingsView })))
 const WealthView = lazy(() => import('./views/WealthView').then((module) => ({ default: module.WealthView })))
 const RentalView = lazy(() => import('./views/RentalView').then((module) => ({ default: module.RentalView })))
@@ -34,6 +35,7 @@ const navigation: Array<{
   { id: 'accounts', label: 'Comptes', caption: 'Soldes & relevés', icon: 'accounts', route: { name: 'accounts' } },
   { id: 'budget', label: 'Budget', caption: 'Prévisions récurrentes', icon: 'budget', route: { name: 'budget', tab: 'overview' } },
   { id: 'wealth', label: 'Patrimoine', caption: 'Actifs & dettes', icon: 'wealth', route: { name: 'wealth', tab: 'overview' } },
+  { id: 'savings-plan', label: "Plan d'épargne", caption: 'Étapes & rentabilité', icon: 'target', route: { name: 'savings-plan' } },
   { id: 'documents', label: 'Documents', caption: 'Pièces & justificatifs', icon: 'documents', route: { name: 'documents', tab: 'overview' } },
   { id: 'rental', label: 'Location', caption: 'Loyers & charges', icon: 'home', route: { name: 'rental', tab: 'overview' } },
   { id: 'work', label: 'Travail', caption: 'Salaires & retraite', icon: 'briefcase', route: { name: 'work', tab: 'overview' } },
@@ -119,6 +121,7 @@ function AuthenticatedApp({
       queryClient.invalidateQueries({ queryKey: ['work-payslips'] }),
       queryClient.invalidateQueries({ queryKey: ['work-pension'] }),
       queryClient.invalidateQueries({ queryKey: ['rental'] }),
+      queryClient.invalidateQueries({ queryKey: ['savings-plan'] }),
       queryClient.invalidateQueries({ queryKey: ['update-prompts'] }),
     ])
   }
@@ -245,6 +248,13 @@ function AuthenticatedApp({
               <RentalView
                 tab={route.tab}
                 assetId={route.assetId}
+                navigate={navigate}
+                profileId={activeProfile.id}
+              />
+            )}
+            {route.name === 'savings-plan' && (
+              <SavingsPlanView
+                accounts={accounts.data ?? []}
                 navigate={navigate}
                 profileId={activeProfile.id}
               />
@@ -483,6 +493,8 @@ function titleForRoute(route: Route): string {
       return 'Travail'
     case 'rental':
       return 'Gestion locative'
+    case 'savings-plan':
+      return "Plan d'épargne"
     case 'family':
       return 'Famille'
     case 'settings':

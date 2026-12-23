@@ -513,7 +513,7 @@ def test_v32_rental_charges_gain_optional_fee_rate(tmp_path, monkeypatch):
         assert connection.execute(
             "SELECT label, amount, fee_rate, fee_vat_rate FROM rental_charges"
         ).fetchall() == [("Gestion v32", 45.5, None, None)]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 33
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 34
     # The second start is a no-op: a single backup was taken.
     assert len(list(tmp_path.glob("moulaga.backup-*-v32.db"))) == 1
 

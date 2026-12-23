@@ -72,6 +72,9 @@ from ..models import (
     RentalLease,
     RentalPayment,
     RentalPaymentAttachment,
+    SavingsPlanAccount,
+    SavingsPlanDecision,
+    SavingsPlanStep,
     WorkContract,
     WorkContractAttachment,
 )
@@ -114,6 +117,9 @@ class SeedResult:
     rental_statements: int = 0
     rental_expenses: int = 0
     rental_attachments: int = 0
+    savings_plan_steps: int = 0
+    savings_plan_decisions: int = 0
+    savings_plan_accounts: int = 0
 
 
 def _guard_data_dir() -> None:
@@ -1560,7 +1566,97 @@ async def _seed(
         payslips=len(payslips),
         payslip_attachments=1,
         **rental_counts,
+        **await _seed_savings_plan(session, alice=alice, bob=bob, months=months, pea=invest,
+                                   life_insurance=life_insurance),
     )
+
+
+async def _seed_savings_plan(
+    session: AsyncSession,
+    *,
+    alice: object,
+    bob: object,
+    months: Sequence[date],
+    pea: Account,
+    life_insurance: Account,
+) -> dict[str, int]:
+    """Cover each step state, both journal shapes and a gain next to a loss."""
+    today = date.today()
+    steps = [
+        SavingsPlanStep(
+            profile_id=alice.id,
+            title="Renforcer le PEA demo",
+            status="in_progress",
+            target_amount=money("6000.00"),
+            done_amount=money("1500.00"),
+            due_date=add_month(today, 3),
+            notes="Trois versements espacés d'un mois",
+        ),
+        SavingsPlanStep(
+            profile_id=alice.id,
+            title="Comparer les frais bancaires",
+            status="todo",
+            due_date=add_month(today, -1),
+        ),
+        SavingsPlanStep(
+            profile_id=alice.id,
+            title="Programmer un versement mensuel",
+            status="todo",
+        ),
+        SavingsPlanStep(
+            profile_id=alice.id,
+            title="Constituer la réserve de précaution",
+            status="done",
+            target_amount=money("5000.00"),
+            done_amount=money("5000.00"),
+            completed_on=add_month(today, -2),
+        ),
+        SavingsPlanStep(
+            profile_id=bob.id,
+            title="Ouvrir un livret pour Bob",
+            status="todo",
+            target_amount=money("800.00"),
+        ),
+    ]
+    decisions = [
+        SavingsPlanDecision(
+            profile_id=alice.id,
+            decided_on=add_month(today, -1),
+            title="Privilégier un seul ETF Monde",
+            reason="Moins de lignes à suivre et une répartition plus large",
+            review_condition="Les frais de l'ETF augmentent nettement",
+        ),
+        SavingsPlanDecision(
+            profile_id=alice.id,
+            decided_on=add_month(today, -3),
+            title="Conserver les obligations",
+        ),
+    ]
+    # The PEA start value makes the bond loss and later purchases visible, while
+    # the life insurance outperforms its reference savings rate.
+    accounts = [
+        SavingsPlanAccount(
+            profile_id=alice.id,
+            account_id=pea.id,
+            started_on=months[0].replace(day=28),
+            start_value=money("2600.00"),
+            reference_rate=Decimal("1.700"),
+        ),
+        SavingsPlanAccount(
+            profile_id=alice.id,
+            account_id=life_insurance.id,
+            started_on=months[0].replace(day=28),
+            start_value=money("17500.00"),
+            reference_rate=Decimal("1.700"),
+        ),
+    ]
+    session.add_all([*steps, *decisions, *accounts])
+    await session.flush()
+    return {
+        "savings_plan_steps": len(steps),
+        "savings_plan_decisions": len(decisions),
+        "savings_plan_accounts": len(accounts),
+    }
 
 
 async def _seed_rental(
@@ -1943,7 +2039,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{result.rental_charges} charge(s) locative(s), "
         f"{result.rental_statements} decompte(s), "
         f"{result.rental_expenses} frais exceptionnel(s), "
-        f"{result.rental_attachments} piece(s) jointe(s) locative(s)."
+        f"{result.rental_attachments} piece(s) jointe(s) locative(s). "
+        f"{result.savings_plan_steps} etape(s) de plan d'epargne, "
+        f"{result.savings_plan_decisions} decision(s), "
+        f"{result.savings_plan_accounts} compte(s) suivi(s)."
     )
     return 0
 

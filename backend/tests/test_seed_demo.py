@@ -84,6 +84,9 @@ def test_seed_demo_populates_current_product_contract(tmp_path, monkeypatch):
     assert result.rental_statements == 7
     assert result.rental_expenses == 2
     assert result.rental_attachments == 3
+    assert result.savings_plan_steps == 5
+    assert result.savings_plan_decisions == 2
+    assert result.savings_plan_accounts == 2
 
     with TestClient(main.create_app()) as client:
         profiles = client.get("/api/profiles").json()
@@ -838,3 +841,37 @@ def test_seed_demo_covers_rental_module_states(tmp_path, monkeypatch):
         assert client.post(f"/api/profiles/{bob['id']}/select", json={}).status_code == 200
         assert client.get("/api/rental/leases").json() == []
         assert client.get("/api/rental/summary").json()["properties"] == []
+
+
+def test_seed_demo_covers_savings_plan_states(tmp_path, monkeypatch):
+    main, seed = _load_seed(tmp_path, monkeypatch)
+    asyncio.run(seed.seed_demo())
+
+    with TestClient(main.create_app()) as client:
+        profiles = {item["name"]: item["id"] for item in client.get("/api/profiles").json()}
+        assert client.post(
+            f"/api/profiles/{profiles['Alice demo']}/select", json={}
+        ).status_code == 200
+        steps = client.get("/api/savings-plan/steps").json()
+        assert {item["status"] for item in steps} == {"todo", "in_progress", "done"}
+        assert steps[0]["due_date"] < date.today().isoformat()
+        assert steps[-1]["completed_on"] is not None
+        assert any(item["target_amount"] is None for item in steps)
+
+        decisions = client.get("/api/savings-plan/decisions").json()
+        assert {bool(item["review_condition"]) for item in decisions} == {True, False}
+
+        performance = client.get("/api/savings-plan/performance").json()
+        rows = {item["account_name"]: item for item in performance["accounts"]}
+        assert len(rows) == 2
+        assert float(rows["PEA demo"]["gain"]) < 0
+        assert float(rows["PEA demo"]["net_invested"]) > 0
+        life_insurance = next(row for name, row in rows.items() if name != "PEA demo")
+        assert float(life_insurance["gain"]) > float(life_insurance["reference_gain"])
+
+        assert client.post(
+            f"/api/profiles/{profiles['Bob demo']}/select", json={}
+        ).status_code == 200
+        bob_steps = client.get("/api/savings-plan/steps").json()
+        assert [item["title"] for item in bob_steps] == ["Ouvrir un livret pour Bob"]
+        assert client.get("/api/savings-plan/performance").json()["accounts"] == []

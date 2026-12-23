@@ -30,8 +30,8 @@ Règles :
 ### Backend
 
 Les routes FastAPI sont decoupees par domaine dans `backend/app/routers/` : budget, comptes,
-categories, recurrents, patrimoine, gestion locative (`rental.py`), travail, foyers et
-preferences.
+categories, recurrents, patrimoine, gestion locative (`rental.py`), plan d'epargne
+(`savings_plan.py`), travail, foyers et preferences.
 
 Le schema persistant est dans `backend/app/models.py`, les DTO dans `backend/app/schemas.py` et le
 versionnement non destructif dans `backend/app/migrations.py`.
@@ -87,6 +87,13 @@ Le dashboard doit montrer :
   les frais exceptionnels, jamais par le bail. Dans Documents, chaque loyer encaisse attend
   sa quittance : loyers, decomptes et frais sans piece sont signales a completer et ignorables ;
   seuls ceux des 3 derniers mois declenchent un rappel.
+- Le plan d'epargne (etapes, decisions, comptes suivis) est prive : seul le profil auteur y accede,
+  meme pour un compte partage. Une etape porte un montant cumule saisi, jamais une liste de versements.
+- La rentabilite d'un compte suivi vaut `valeur des titres - valeur de depart - achats nets depuis`.
+  Elle se fonde sur les actifs et leurs operations, pas sur les releves, pour ne pas compter un
+  versement ou des especes en attente comme un gain. La valeur de depart est celle du compte entier
+  avant les operations du jour de depart, qui comptent donc comme des achats ou ventes ; les
+  quote-parts s'appliquent a la lecture. Le taux de performance est pondere par la duree (Dietz modifie) et n'est pas annualise.
 
 L'evolution multi-utilisateur, ses trois natures de propriete et ses invariants de partage sont
 decrits dans `MULTI_USER.md`.

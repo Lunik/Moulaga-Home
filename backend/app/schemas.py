@@ -1786,3 +1786,148 @@ class RentalSummary(BaseModel):
     exceptional_expenses: Decimal
     net_income: Decimal
     months: list[RentalMonthPoint]
+
+
+# --------------------------------------------------------------------------- #
+# Savings plan schemas
+# --------------------------------------------------------------------------- #
+SavingsPlanStepStatus = Literal["todo", "in_progress", "done"]
+_REFERENCE_RATE = {"ge": 0, "le": 20, "max_digits": 6, "decimal_places": 3}
+
+
+def _reject_null_fields(model: BaseModel, fields: tuple[str, ...]) -> None:
+    if any(name in model.model_fields_set and getattr(model, name) is None for name in fields):
+        raise ValueError("Champ obligatoire")
+
+
+class SavingsPlanStepCreate(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    status: SavingsPlanStepStatus = "todo"
+    target_amount: Decimal | None = Field(default=None, gt=0, **_MONEY)
+    done_amount: Decimal = Field(default=Decimal("0.00"), ge=0, **_MONEY)
+    due_date: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        return _strip_required(value)
+
+
+class SavingsPlanStepUpdate(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    status: SavingsPlanStepStatus | None = None
+    target_amount: Decimal | None = Field(default=None, gt=0, **_MONEY)
+    done_amount: Decimal | None = Field(default=None, ge=0, **_MONEY)
+    due_date: date | None = None
+    notes: str | None = Field(default=None, max_length=500)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        return None if value is None else _strip_required(value)
+
+    @model_validator(mode="after")
+    def reject_nulls(self) -> SavingsPlanStepUpdate:
+        _reject_null_fields(self, ("title", "status", "done_amount"))
+        return self
+
+
+class SavingsPlanStepRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    status: SavingsPlanStepStatus
+    target_amount: Decimal | None
+    done_amount: Decimal
+    due_date: date | None
+    completed_on: date | None
+    notes: str | None
+
+
+class SavingsPlanDecisionCreate(BaseModel):
+    decided_on: date
+    title: str = Field(min_length=1, max_length=160)
+    reason: str | None = Field(default=None, max_length=1000)
+    review_condition: str | None = Field(default=None, max_length=500)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str) -> str:
+        return _strip_required(value)
+
+
+class SavingsPlanDecisionUpdate(BaseModel):
+    decided_on: date | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=160)
+    reason: str | None = Field(default=None, max_length=1000)
+    review_condition: str | None = Field(default=None, max_length=500)
+
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        return None if value is None else _strip_required(value)
+
+    @model_validator(mode="after")
+    def reject_nulls(self) -> SavingsPlanDecisionUpdate:
+        _reject_null_fields(self, ("decided_on", "title"))
+        return self
+
+
+class SavingsPlanDecisionRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    decided_on: date
+    title: str
+    reason: str | None
+    review_condition: str | None
+
+
+class SavingsPlanAccountCreate(BaseModel):
+    account_id: int
+    started_on: date
+    # Omitted only when following starts today: the current holdings value is used.
+    start_value: Decimal | None = Field(default=None, ge=0, **_MONEY)
+    reference_rate: Decimal = Field(default=Decimal("1.700"), **_REFERENCE_RATE)
+
+
+class SavingsPlanAccountUpdate(BaseModel):
+    started_on: date | None = None
+    start_value: Decimal | None = Field(default=None, ge=0, **_MONEY)
+    reference_rate: Decimal | None = Field(default=None, **_REFERENCE_RATE)
+
+    @model_validator(mode="after")
+    def reject_nulls(self) -> SavingsPlanAccountUpdate:
+        _reject_null_fields(self, ("started_on", "start_value", "reference_rate"))
+        return self
+
+
+class SavingsPlanAccountRead(BaseModel):
+    """Return of one followed account; amounts are the active profile's share."""
+
+    id: int
+    account_id: int
+    account_name: str
+    started_on: date
+    # Editable value for the whole account, before owner shares are applied.
+    account_start_value: Decimal
+    reference_rate: Decimal
+    start_value: Decimal
+    net_invested: Decimal
+    current_value: Decimal
+    gain: Decimal
+    return_rate: Decimal | None
+    reference_gain: Decimal
+    prices_updated_on: date | None
+
+
+class SavingsPlanPerformance(BaseModel):
+    accounts: list[SavingsPlanAccountRead]
+    start_value: Decimal
+    net_invested: Decimal
+    current_value: Decimal
+    gain: Decimal
+    return_rate: Decimal | None
+    reference_gain: Decimal
