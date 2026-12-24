@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from .models import HouseholdMember, Preferences
 
 TWO_PLACES = Decimal("0.01")
+UNIT_PRICE_PLACES = Decimal("0.00001")
 
 # Role capability ordering for the local (no remote auth) sharing model.
 ROLE_RANK = {"viewer": 0, "member": 1, "admin": 2, "owner": 3}
@@ -26,6 +27,11 @@ def money(value: Decimal | int | float | str | None) -> Decimal:
     if value is None:
         return Decimal("0.00")
     return Decimal(value).quantize(TWO_PLACES, rounding=ROUND_HALF_UP)
+
+
+def unit_price(value: Decimal | int | str) -> Decimal:
+    """Return an asset unit price with 5 decimals; totals still use ``money``."""
+    return Decimal(value).quantize(UNIT_PRICE_PLACES, rounding=ROUND_HALF_UP)
 
 
 def add_month(day: date, months: int) -> date:

@@ -1,7 +1,8 @@
 """Pydantic request/response schemas for the Moulaga API.
 
 All monetary fields are serialized as strings with two decimals by the router
-layer, and every request model performs strict server-side validation.
+layer, except asset unit prices, which keep more decimals. Every request model
+performs strict server-side validation.
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ from pydantic import (
 
 HEX_COLOR = r"^#[0-9a-fA-F]{6}$"
 _MONEY = {"max_digits": 12, "decimal_places": 2}
+_UNIT_PRICE = {"max_digits": 15, "decimal_places": 5}
 _QUANTITY = {"max_digits": 22, "decimal_places": 10}
 _MIN_QUANTITY = Decimal("0.0000000001")
 DEPRECATED_ACCOUNT_TYPES = frozenset({"investment"})
@@ -849,9 +851,7 @@ class HoldingUpdate(BaseModel):
     account_id: int | None = None
     name: str | None = Field(default=None, min_length=1, max_length=120)
     symbol: str | None = Field(default=None, max_length=32)
-    current_price: Decimal | None = Field(
-        default=None, ge=0, max_digits=12, decimal_places=2
-    )
+    current_price: Decimal | None = Field(default=None, ge=0, **_UNIT_PRICE)
 
     @field_validator("account_id")
     @classmethod
@@ -920,7 +920,7 @@ class HoldingOperationCreate(BaseModel):
     target_account_id: int | None = None
     operation_type: Literal["buy", "sell"]
     quantity: Decimal = Field(ge=_MIN_QUANTITY, **_QUANTITY)
-    unit_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    unit_price: Decimal = Field(ge=0, **_UNIT_PRICE)
     occurred_on: date = Field(default_factory=date.today)
 
     @model_validator(mode="after")
@@ -936,7 +936,7 @@ class HoldingOperationUpdate(BaseModel):
     target_account_id: int | None = None
     operation_type: Literal["buy", "sell"]
     quantity: Decimal = Field(ge=_MIN_QUANTITY, **_QUANTITY)
-    unit_price: Decimal = Field(gt=0, max_digits=12, decimal_places=2)
+    unit_price: Decimal = Field(ge=0, **_UNIT_PRICE)
     occurred_on: date | None = None
 
 

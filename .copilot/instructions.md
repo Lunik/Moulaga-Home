@@ -43,7 +43,8 @@ cd frontend && npm run build && npm run lint
 ## Règles métier
 
 - Un compte, une catégorie et une série récurrente ont des règles claires et doivent rester cohérents.
-- Les montants représentent des valeurs décimales avec centimes.
+- Les montants représentent des valeurs décimales avec centimes ; les prix unitaires des actifs
+  acceptent jusqu'à 5 décimales et une opération peut avoir un prix de 0.
 - SQLite est la source de verite persistante pour toutes les operations suivantes.
 - Les derniers releves mensuels pilotent les soldes des comptes et les liquidites du patrimoine ;
   aucun registre d'operations unitaires n'est conserve.

@@ -25,7 +25,7 @@ from ..account_access import (
 )
 from ..account_balances import account_balances
 from ..attachments import attachment_path, remove_attachment, store_attachment
-from ..common import local_today, money
+from ..common import local_today, money, unit_price
 from ..db import get_session
 from ..debt_recurring import (
     build_debt_recurring_series_insurance,
@@ -1617,12 +1617,13 @@ def _holding_operation_read(
         holding_id=operation.holding_id,
         operation_type=operation.operation_type,
         quantity=quantity,
-        unit_price=money(operation.unit_price),
+        unit_price=unit_price(operation.unit_price),
         total_value=total_value,
         realized_cost_basis=realized_cost_basis,
         realized_gain=realized_gain,
         quantity_delta=quantity if is_buy else -quantity,
-        cash_flow=-total_value if is_buy else total_value,
+        # Subtract rather than negate: a free purchase must not yield "-0.00".
+        cash_flow=money(0) - total_value if is_buy else total_value,
         occurred_on=operation.occurred_on,
         created_at=operation.created_at,
     )
@@ -1677,13 +1678,13 @@ def _replayed_holding_position(
         operation_quantity = (
             updated_quantity if is_updated and updated_quantity is not None else Decimal(operation.quantity)
         )
-        unit_price = (
+        operation_price = (
             updated_unit_price if is_updated and updated_unit_price is not None
             else Decimal(operation.unit_price)
         )
         if operation_type == "buy":
             new_quantity = quantity + operation_quantity
-            total_cost = quantity * average_price + operation_quantity * unit_price
+            total_cost = quantity * average_price + operation_quantity * operation_price
             quantity = new_quantity
             average_price = (total_cost / new_quantity).quantize(Decimal("0.000001"))
         else:
@@ -1816,7 +1817,7 @@ async def create_holding(
                 holding_id=holding.id,
                 operation_type="buy",
                 quantity=Decimal(holding.quantity),
-                unit_price=money(holding.average_price),
+                unit_price=unit_price(holding.average_price),
                 occurred_on=local_today(),
             )
         )
@@ -2033,7 +2034,7 @@ async def create_holding_operation(
             **new_holding.model_dump(),
             quantity=Decimal("0"),
             average_price=Decimal("0"),
-            current_price=money(payload.unit_price),
+            current_price=unit_price(payload.unit_price),
         )
         is_new_holding = True
 
@@ -2066,7 +2067,7 @@ async def create_holding_operation(
         holding_id=holding.id,
         operation_type=payload.operation_type,
         quantity=operation_quantity,
-        unit_price=money(payload.unit_price),
+        unit_price=unit_price(payload.unit_price),
         occurred_on=payload.occurred_on,
     )
     operations = await _holding_operations_chronological(session, holding.id)
@@ -2132,7 +2133,7 @@ async def update_holding_operation(
             updated_operation_id=operation_id,
             updated_operation_type=payload.operation_type,
             updated_quantity=Decimal(payload.quantity),
-            updated_unit_price=money(payload.unit_price),
+            updated_unit_price=unit_price(payload.unit_price),
             updated_occurred_on=occurred_on,
         )
         destination_quantity = source_quantity
@@ -2152,7 +2153,7 @@ async def update_holding_operation(
             updated_operation_id=operation_id,
             updated_operation_type=payload.operation_type,
             updated_quantity=Decimal(payload.quantity),
-            updated_unit_price=money(payload.unit_price),
+            updated_unit_price=unit_price(payload.unit_price),
             updated_occurred_on=occurred_on,
         )
 
@@ -2161,7 +2162,7 @@ async def update_holding_operation(
         await session.flush()
     operation.operation_type = payload.operation_type
     operation.quantity = Decimal(payload.quantity)
-    operation.unit_price = money(payload.unit_price)
+    operation.unit_price = unit_price(payload.unit_price)
     operation.occurred_on = occurred_on
     operation.holding_id = destination.id
     holding.quantity = source_quantity
@@ -2637,7 +2638,9 @@ async def _holding_performance(
                 if next_quantity == 0:
                     state.average_price = Decimal("0")
                 state.quantity = next_quantity
-            state.last_price = operation_price
+            # A free operation (reward, bonus share) says nothing about the market price.
+            if operation_price > 0:
+                state.last_price = operation_price
             positions[operation.holding_id] = state
 
         market_value = Decimal("0")

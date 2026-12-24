@@ -715,6 +715,16 @@ export function money(value: string | number | undefined | null): string {
   return new Intl.NumberFormat(activeLocale, { style: 'currency', currency: 'EUR' }).format(Number(value ?? 0))
 }
 
+export function formatUnitPrice(value: string | number | undefined | null): string {
+  if (numericValuesHidden) return '•••• €'
+  return new Intl.NumberFormat(activeLocale, {
+    style: 'currency',
+    currency: 'EUR',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 5,
+  }).format(Number(value ?? 0))
+}
+
 export function signedMoney(value: string | number, reveal = false): string {
   const amount = Number(value)
   const formatted = new Intl.NumberFormat(activeLocale, { style: 'currency', currency: 'EUR' }).format(Math.abs(amount))

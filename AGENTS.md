@@ -52,7 +52,8 @@ Le dashboard doit montrer :
 
 ## Règles métier
 
-- Les montants doivent être stockés avec 2 décimales.
+- Les montants doivent être stockés avec 2 décimales. Seuls les prix unitaires des actifs vont
+  jusqu'à 5 décimales ; une opération à prix 0 (récompense, action gratuite) est valide.
 - Les derniers releves mensuels sont la source de verite des soldes ; sans releve, le solde initial
   est utilise.
 - Les series recurrentes actives sont la source des revenus, depenses, enveloppes et graphiques

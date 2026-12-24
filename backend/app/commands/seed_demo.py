@@ -976,6 +976,16 @@ async def _seed(
         average_price=Decimal("42000"),
         current_price=Decimal("45000"),
     )
+    # Sub-cent unit price plus a free reward: five-decimal prices, diluted average.
+    token = Holding(
+        account_id=crypto_wallet.id,
+        name="Jeton demo",
+        symbol="JETON",
+        asset_class="crypto",
+        quantity=Decimal("12500"),
+        average_price=Decimal("0.009872"),
+        current_price=Decimal("0.01567"),
+    )
     winner = Holding(
         account_id=invest.id,
         name="Action revendue en gain",
@@ -994,7 +1004,7 @@ async def _seed(
         average_price=Decimal("0"),
         current_price=Decimal("18"),
     )
-    session.add_all([etf, bond, life_fund, life_etf, bitcoin, winner, loser])
+    session.add_all([etf, bond, life_fund, life_etf, bitcoin, token, winner, loser])
     await session.flush()
     session.add_all(
         [
@@ -1053,6 +1063,20 @@ async def _seed(
                 quantity=Decimal("0.1250000001"),
                 unit_price=money("42000.00"),
                 occurred_on=months[1].replace(day=21),
+            ),
+            HoldingOperation(
+                holding_id=token.id,
+                operation_type="buy",
+                quantity=Decimal("10000"),
+                unit_price=Decimal("0.01234"),
+                occurred_on=months[1].replace(day=22),
+            ),
+            HoldingOperation(
+                holding_id=token.id,
+                operation_type="buy",
+                quantity=Decimal("2500"),
+                unit_price=Decimal("0"),
+                occurred_on=months[2].replace(day=22),
             ),
             HoldingOperation(
                 holding_id=winner.id,
@@ -1550,8 +1574,8 @@ async def _seed(
         recurring=int(total_recurring or 0),
         debts=4,
         real_estate_assets=4,
-        holdings=7,
-        holding_operations=12,
+        holdings=8,
+        holding_operations=14,
         contributions=contribution_count,
         households=1,
         profiles=len(profiles),

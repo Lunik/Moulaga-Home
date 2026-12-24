@@ -51,6 +51,7 @@ import {
   chartTooltipStyle,
   compactMoney,
   errorMessage,
+  formatUnitPrice,
   localDateInputValue,
   maskNumericValue,
   money,
@@ -1147,8 +1148,8 @@ function AccountPositions({
                     <td data-label="Ticker"><strong>{holding.symbol || '—'}</strong></td>
                     <td data-label="Nom">{holding.name}</td>
                     <td data-label="Quantité" className="amount-column">{formatQuantity(holding.quantity)}</td>
-                    <td data-label="Prix moyen d'achat" className="amount-column">{money(holding.average_price)}</td>
-                    <td data-label="Prix du titre" className="amount-column">{money(holding.current_price)}</td>
+                    <td data-label="Prix moyen d'achat" className="amount-column">{formatUnitPrice(holding.average_price)}</td>
+                    <td data-label="Prix du titre" className="amount-column">{formatUnitPrice(holding.current_price)}</td>
                     <td data-label="Valeur" className="amount-column">{money(holding.market_value)}</td>
                     <td data-label="Plus-value / Moins-value" className={`amount-column ${gainTone}`}>{signedMoney(holding.total_gain, true)}</td>
                     <td data-label="Plus-value / Moins-value %" className={`amount-column ${gainTone}`}>

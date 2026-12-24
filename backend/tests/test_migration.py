@@ -898,6 +898,45 @@ def test_v20_database_adds_contract_attachment_support(tmp_path, monkeypatch):
     assert len(list(tmp_path.glob("moulaga.backup-*.db"))) == 1
 
 
+def test_existing_two_decimal_price_column_stores_five_decimals(tmp_path, monkeypatch):
+    main, _ = load_app(tmp_path, monkeypatch)
+    with TestClient(main.create_app(), base_url="https://testserver"):
+        pass
+
+    # Recreate the column as databases created before five-decimal prices declare it.
+    db_path = tmp_path / "moulaga.db"
+    with sqlite3.connect(db_path) as connection:
+        ddl = connection.execute(
+            "SELECT sql FROM sqlite_master WHERE name = 'holding_operations'"
+        ).fetchone()[0]
+        legacy_ddl = ddl.replace("unit_price NUMERIC(15, 5)", "unit_price NUMERIC(12, 2)")
+        assert legacy_ddl != ddl
+        connection.execute("DROP TABLE holding_operations")
+        connection.execute(legacy_ddl)
+
+    main, _ = load_app(tmp_path, monkeypatch)
+    with TestClient(main.create_app(), base_url="https://testserver") as client:
+        _select_or_create_profile(client)
+        account = client.post(
+            "/api/accounts",
+            json={"name": "PEA existant", "type": "pea", "initial_balance": "0.00"},
+        ).json()
+        created = client.post(
+            "/api/holding-operations",
+            json={
+                "new_holding": {"account_id": account["id"], "name": "Actif"},
+                "operation_type": "buy",
+                "quantity": "1",
+                "unit_price": "1.23456",
+            },
+        )
+        assert created.status_code == 201
+        holding_id = created.json()["holding"]["id"]
+        operations = client.get(f"/api/holdings/{holding_id}/operations").json()
+
+    assert operations[0]["unit_price"] == "1.23456"
+
+
 def test_v21_database_backfills_existing_holding_as_initial_purchase(tmp_path, monkeypatch):
     main, _ = load_app(tmp_path, monkeypatch)
     with TestClient(main.create_app(), base_url="https://testserver") as client:
@@ -939,7 +978,7 @@ def test_v21_database_backfills_existing_holding_as_initial_purchase(tmp_path, m
     assert len(operations) == 1
     assert operations[0]["operation_type"] == "buy"
     assert operations[0]["quantity"] == "7.5000000000"
-    assert operations[0]["unit_price"] == "42.25"
+    assert operations[0]["unit_price"] == "42.25000"
     assert operations[0]["occurred_on"] == operations[0]["created_at"][:10]
     assert len(list(tmp_path.glob("moulaga.backup-*.db"))) == 1
 

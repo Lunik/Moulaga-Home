@@ -352,7 +352,7 @@ class HoldingOperation(Base):
     )
     operation_type: Mapped[str] = mapped_column(String(8))
     quantity: Mapped[Decimal] = mapped_column(Numeric(22, 10))
-    unit_price: Mapped[Decimal] = mapped_column(Numeric(12, 2))
+    unit_price: Mapped[Decimal] = mapped_column(Numeric(15, 5))
     occurred_on: Mapped[date] = mapped_column(Date, index=True, default=date.today)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 

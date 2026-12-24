@@ -881,6 +881,104 @@ def test_crypto_operations_support_ten_decimal_quantity(client):
     assert below_minimum.status_code == 422
 
 
+def _buy_new_holding(client, *, account_type="securities", **operation):
+    account = client.post(
+        "/api/accounts",
+        json={"name": "Compte prix", "type": account_type, "initial_balance": "0.00"},
+    ).json()
+    return client.post(
+        "/api/holding-operations",
+        json={
+            "new_holding": {"account_id": account["id"], "name": "Actif", "symbol": "PRIX"},
+            "operation_type": "buy",
+            **operation,
+        },
+    )
+
+
+def test_operations_keep_five_decimal_unit_prices(client):
+    purchase = _buy_new_holding(client, quantity="1000", unit_price="0.12345")
+    assert purchase.status_code == 201
+    holding = purchase.json()["holding"]
+    operation = purchase.json()["operation"]
+    assert operation["unit_price"] == "0.12345"
+    assert operation["cash_flow"] == "-123.45"
+    assert holding["average_price"] == "0.123450"
+    assert holding["current_price"] == "0.123450"
+
+    url = f"/api/holdings/{holding['id']}/operations/{operation['id']}"
+    body = {"operation_type": "buy", "quantity": "1000"}
+    edited = client.patch(url, json={**body, "unit_price": "0.54321"})
+    assert edited.status_code == 200
+    assert edited.json()["operation"]["unit_price"] == "0.54321"
+    assert edited.json()["holding"]["average_price"] == "0.543210"
+    assert client.patch(url, json={**body, "unit_price": "0.123456"}).status_code == 422
+    assert client.patch(url, json={**body, "unit_price": "-0.00001"}).status_code == 422
+
+    repriced = client.patch(f"/api/holdings/{holding['id']}", json={"current_price": "0.65432"})
+    assert repriced.status_code == 200
+    assert repriced.json()["current_price"] == "0.654320"
+    assert repriced.json()["market_value"] == "654.32"
+
+
+def test_operations_accept_a_zero_unit_price(client):
+    first = _buy_new_holding(
+        client, quantity="10", unit_price="100", occurred_on="2026-01-10"
+    ).json()["holding"]
+    reward = client.post(
+        "/api/holding-operations",
+        json={
+            "holding_id": first["id"],
+            "operation_type": "buy",
+            "quantity": "1",
+            "unit_price": "0",
+            "occurred_on": "2026-02-10",
+        },
+    )
+    assert reward.status_code == 201
+    assert reward.json()["operation"]["cash_flow"] == "0.00"
+    assert reward.json()["holding"]["average_price"] == "90.909091"
+    assert reward.json()["holding"]["current_price"] == "100.000000"
+
+    # The free share must not reset the historical valuation of the position.
+    february = next(
+        point for point in client.get("/api/holdings/performance").json()
+        if point["period"] == "2026-02"
+    )
+    assert february["market_value"] == "1100.00"
+
+    write_off = client.post(
+        "/api/holding-operations",
+        json={
+            "holding_id": first["id"],
+            "operation_type": "sell",
+            "quantity": "11",
+            "unit_price": "0",
+            "occurred_on": "2026-03-10",
+        },
+    )
+    assert write_off.status_code == 201
+    assert write_off.json()["operation"]["cash_flow"] == "0.00"
+    assert write_off.json()["operation"]["realized_gain"] == "-1000.00"
+    assert write_off.json()["holding"]["quantity"] == "0.0000000000"
+
+
+def test_new_holding_can_start_with_a_free_operation(client):
+    created = _buy_new_holding(client, quantity="5", unit_price="0")
+    assert created.status_code == 201
+    holding = created.json()["holding"]
+    assert holding["average_price"] == "0.000000"
+    assert holding["current_price"] == "0.000000"
+    assert holding["cost_basis"] == "0.00"
+    operation = created.json()["operation"]
+    edited = client.patch(
+        f"/api/holdings/{holding['id']}/operations/{operation['id']}",
+        json={"operation_type": "buy", "quantity": "6", "unit_price": "0"},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["holding"]["quantity"] == "6.0000000000"
+
+
 def test_holding_edit_only_updates_metadata_and_current_price(client):
     investment = client.post(
         "/api/accounts",

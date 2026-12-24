@@ -56,6 +56,7 @@ import {
   compactMoney,
   errorMessage,
   formatDate,
+  formatUnitPrice,
   initials,
   linkedEntityTargetId,
   localDateInputValue,
@@ -66,6 +67,8 @@ import {
   signedMoney,
   useLinkedEntityFocus,
 } from '../ui'
+
+const UNIT_PRICE_STEP = '0.00001'
 
 const allocationColors = ['#615fff', '#16c79a', '#1da9e8', '#f97316', '#8758f6', '#ec4899', '#f7b500']
 
@@ -751,7 +754,7 @@ function HoldingRow({
       <span className="holding-value">
         <strong>{money(marketValue)}</strong>
         {shared && <small>Valeur totale : {money(holding.market_value)}</small>}
-        <small>Prix actuel : {money(holding.current_price)} / unité</small>
+        <small>Prix actuel : {formatUnitPrice(holding.current_price)} / unité</small>
         <small className={Number(totalGain) >= 0 ? 'positive' : 'negative'}>
           Total : {signedMoney(totalGain, true)} · {holdingTotalGainPercent(holding).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}%
         </small>
@@ -901,7 +904,7 @@ function HoldingOperationsPanel({
                     {account?.name ?? `Compte ${holding.account_id}`} · {formatDate(operation.occurred_on)}
                     {' · '}{operation.operation_type === 'buy' ? '+' : '−'}
                     {formatQuantity(String(quantity), holding.asset_class)} unité{quantity === 1 ? '' : 's'}
-                    {' à '}{money(operation.unit_price)}
+                    {' à '}{formatUnitPrice(operation.unit_price)}
                   </small>
                 </span>
                 <strong className={`operation-cash-flow ${Number(operation.cash_flow) >= 0 ? 'positive' : 'negative'}`}>
@@ -964,7 +967,7 @@ function HoldingModal({
   const [accountId, setAccountId] = useState(String(holding.account_id))
   const [symbol, setSymbol] = useState(holding.symbol ?? '')
   const [name, setName] = useState(holding.name)
-  const [currentPrice, setCurrentPrice] = useState(holding.current_price)
+  const [currentPrice, setCurrentPrice] = useState(String(Number(holding.current_price)))
   const mutation = useMutation({
     mutationFn: () => apiPatch<Holding>(`/holdings/${holding.id}`, {
       account_id: Number(accountId),
@@ -1012,7 +1015,7 @@ function HoldingModal({
             <FormInput value={name} onChange={(event) => setName(event.target.value)} maxLength={120} required />
           </Field>
           <Field label="Prix actuel">
-            <FormInput type="number" min="0" step="0.01" value={currentPrice} onChange={(event) => setCurrentPrice(event.target.value)} required />
+            <FormInput type="number" min="0" step={UNIT_PRICE_STEP} value={currentPrice} onChange={(event) => setCurrentPrice(event.target.value)} required />
           </Field>
         </div>
         {mutation.error && <p className="form-error">{errorMessage(mutation.error)}</p>}
@@ -1196,7 +1199,7 @@ function HoldingOperationModal({
             />
           </Field>
           <Field label={operationType === 'buy' ? "Prix d'achat unitaire" : 'Prix de vente unitaire'}>
-            <FormInput type="number" min="0.01" step="0.01" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} required />
+            <FormInput type="number" min="0" step={UNIT_PRICE_STEP} value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} required />
           </Field>
         </div>
         {operationType === 'sell' && targetHolding && (
@@ -1293,7 +1296,7 @@ function HoldingOperationsModal({
                   {formatQuantity(String(Math.abs(Number(operation.quantity_delta))), currentHolding.asset_class)} unité
                   {Math.abs(Number(operation.quantity_delta)) === 1 ? '' : 's'}
                 </strong>
-                <small>{formatDate(operation.occurred_on)} · {money(operation.unit_price)} / unité</small>
+                <small>{formatDate(operation.occurred_on)} · {formatUnitPrice(operation.unit_price)} / unité</small>
               </span>
               <strong className={Number(operation.cash_flow) >= 0 ? 'positive' : 'negative'}>
                 Flux {signedMoney(operation.cash_flow)}
@@ -1349,7 +1352,7 @@ function HoldingOperationEditModal({
   const [accountId, setAccountId] = useState(String(holding.account_id))
   const [operationType, setOperationType] = useState(operation.operation_type)
   const [quantity, setQuantity] = useState(operation.quantity)
-  const [unitPrice, setUnitPrice] = useState(operation.unit_price)
+  const [unitPrice, setUnitPrice] = useState(String(Number(operation.unit_price)))
   const [occurredOn, setOccurredOn] = useState(monthInputValue(operation.occurred_on))
   const mutation = useMutation({
     mutationFn: () => apiPatch<HoldingOperationResult>(
@@ -1420,7 +1423,7 @@ function HoldingOperationEditModal({
             />
           </Field>
           <Field label={operationType === 'buy' ? "Prix d'achat unitaire" : 'Prix de vente unitaire'}>
-            <FormInput type="number" min="0.01" step="0.01" value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} required />
+            <FormInput type="number" min="0" step={UNIT_PRICE_STEP} value={unitPrice} onChange={(event) => setUnitPrice(event.target.value)} required />
           </Field>
         </div>
         {mutation.error && <p className="form-error">{errorMessage(mutation.error)}</p>}
